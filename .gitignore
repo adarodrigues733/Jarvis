@@ -4,3 +4,4 @@ jarvis_log.txt
 mic.txt
 __pycache__/
 *.tmp
+calibracao.json

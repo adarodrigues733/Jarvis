@@ -41,6 +41,42 @@ def achar_nome(texto):
             return limpa
     return None
 
+ARQ_CALIBRACAO = os.path.join(os.path.dirname(os.path.abspath(__file__)), "calibracao.json")
+
+def carregar_calibracao():
+    """Ajuste feito pelo calibrar_voz.bat: {"mic": indice ou None, "limite": volume minimo da fala}."""
+    import json
+    try:
+        with open(ARQ_CALIBRACAO, encoding="utf-8") as f:
+            dados = json.load(f)
+        return dados if float(dados.get("limite", 0)) > 0 else None
+    except Exception:
+        return None
+
+def volume(dados):
+    """Volume (RMS) de um pedaco de audio de 16 bits, na mesma escala que o reconhecedor usa."""
+    amostras = array.array("h", dados)
+    if not amostras:
+        return 0.0
+    return math.sqrt(sum(a * a for a in amostras) / len(amostras))
+
+def amplificar(audio, alvo=9000, maximo=8.0):
+    """Aumenta o volume de uma fala baixa antes de mandar para o Google (sem estourar)."""
+    try:
+        if audio.sample_width != 2:
+            return audio
+        amostras = array.array("h", audio.frame_data)
+        pico = max((abs(a) for a in amostras), default=0)
+        if pico == 0:
+            return audio
+        ganho = min(maximo, alvo / pico)
+        if ganho <= 1.05:
+            return audio
+        alto = array.array("h", (max(-32768, min(32767, int(a * ganho))) for a in amostras))
+        return type(audio)(alto.tobytes(), audio.sample_rate, audio.sample_width)
+    except Exception:
+        return audio
+
 def duracao(audio):
     return len(audio.frame_data) / float(audio.sample_rate * audio.sample_width)
 
@@ -125,6 +161,11 @@ def cerebro():
             mic_index = int(f.read().strip())
     except Exception:
         pass
+    calibracao = carregar_calibracao()
+    if calibracao:                        # calibrado para a sua voz: usa o volume medido, sem adivinhar
+        mic_index = calibracao.get("mic", mic_index)
+        ouvido.dynamic_energy_threshold = False
+        ouvido.energy_threshold = float(calibracao["limite"])
 
     memoria = nucleo.Cerebro(
         ("Você é o Jarvis, assistente pessoal educado e espirituoso. "
@@ -279,12 +320,14 @@ def cerebro():
                 pass
         fonte = sr.Microphone(device_index=mic_index).__enter__()
         ligar_medidor(fonte)
-        ouvido.adjust_for_ambient_noise(fonte, duration=1.5)
+        if not calibracao:
+            ouvido.adjust_for_ambient_noise(fonte, duration=1.5)
         ajustar_sensibilidade()
 
     def ajustar_sensibilidade():
         # evita que o ruido do ambiente deixe o microfone surdo (alto demais) ou sensivel demais
-        ouvido.energy_threshold = min(max(ouvido.energy_threshold, 250), 3500)
+        if not calibracao:
+            ouvido.energy_threshold = min(max(ouvido.energy_threshold, 120), 3000)
 
     def descartar_audio_velho():
         # joga fora o que o microfone captou enquanto o Jarvis falava (a propria voz dele)
@@ -299,7 +342,7 @@ def cerebro():
 
     def entender(audio):
         """Pede ao Google as possiveis transcricoes e prefere a que tem "Jarvis"."""
-        resultado = ouvido.recognize_google(audio, language="pt-BR", show_all=True)
+        resultado = ouvido.recognize_google(amplificar(audio), language="pt-BR", show_all=True)
         opcoes = [a.get("transcript", "").lower().strip() for a in (resultado or {}).get("alternative", [])]
         opcoes = [o for o in opcoes if o]
         if not opcoes:
@@ -313,7 +356,9 @@ def cerebro():
     try:
         avisar("iniciando", "Calibrando o microfone, silêncio um instante...")
         abrir_microfone()
-        avisar("iniciando", f"Microfone: {sr.Microphone.list_microphone_names()[mic_index] if mic_index is not None else 'padrão do Windows'} | ruído {int(ouvido.energy_threshold)}")
+        avisar("iniciando", f"Microfone: {sr.Microphone.list_microphone_names()[mic_index] if mic_index is not None else 'padrão do Windows'} | "
+                            + (f"calibrado para sua voz (limite {int(ouvido.energy_threshold)})" if calibracao
+                               else f"ruído {int(ouvido.energy_threshold)} (rode calibrar_voz.bat para ajustar)"))
     except Exception as erro:
         avisar("erro", f"Não consegui abrir o microfone: {erro}")
         return
