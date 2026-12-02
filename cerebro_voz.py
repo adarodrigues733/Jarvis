@@ -24,7 +24,25 @@ CONFIG = nucleo.carregar_config()    # mude o modelo, a voz etc. no arquivo conf
 MODELO = CONFIG["modelo"]
 VOZ = CONFIG["voz"]
 PRECISA_CHAMAR_JARVIS = CONFIG["precisa_chamar_jarvis"]   # False = responde tudo o que ouvir
-NOMES = ["jarvis", "jarvas", "jarbas", "jarves", "javis", "jervis", "jarvi", "jarviz", "travis", "charles"]
+NOMES = ["jarvis", "jarvas", "jarbas", "jarves", "javis", "jervis", "jarvi", "jarviz", "travis", "charles",
+         "jarvys", "jarviss", "jarbis", "djarvis", "jarvic", "jarvik", "jarvês", "garvis",
+         "jarbes", "jerves", "charvis", "jabis"]
+
+def achar_nome(texto):
+    """Acha o "Jarvis" no texto, mesmo escrito errado. Devolve o trecho encontrado ou None."""
+    import difflib
+    for n in NOMES:
+        for palavra in texto.split():
+            if n in palavra:
+                return palavra            # a palavra inteira, para nao sobrar pedaco ("djarvis" -> "d")
+    for palavra in texto.split():
+        limpa = palavra.strip(" ,.!?")
+        if len(limpa) >= 4 and difflib.SequenceMatcher(None, limpa, "jarvis").ratio() >= 0.8:
+            return limpa
+    return None
+
+def duracao(audio):
+    return len(audio.frame_data) / float(audio.sample_rate * audio.sample_width)
 
 CORES = {  # cor do circulo em cada estado
     "iniciando": "#5a6a80",
@@ -98,7 +116,9 @@ def cerebro():
 
     ouvido = sr.Recognizer()
     ouvido.dynamic_energy_threshold = True
-    ouvido.pause_threshold = 0.8
+    ouvido.pause_threshold = 1.0          # segundos de silencio para entender que voce terminou
+    ouvido.non_speaking_duration = 0.5    # guarda um pouco de audio antes da fala (nao corta o "Jarvis")
+    ouvido.phrase_threshold = 0.2         # aceita falas curtas, como so "Jarvis"
     mic_index = None
     try:
         with open(os.path.join(PASTA, "mic.txt")) as f:
@@ -247,10 +267,52 @@ def cerebro():
                 return True
         return False
 
+    # O microfone fica aberto o tempo todo (antes ele era reaberto a cada frase e perdia o comeco da fala)
+    fonte = None
+
+    def abrir_microfone():
+        nonlocal fonte
+        if fonte is not None:
+            try:
+                fonte.__exit__(None, None, None)
+            except Exception:
+                pass
+        fonte = sr.Microphone(device_index=mic_index).__enter__()
+        ligar_medidor(fonte)
+        ouvido.adjust_for_ambient_noise(fonte, duration=1.5)
+        ajustar_sensibilidade()
+
+    def ajustar_sensibilidade():
+        # evita que o ruido do ambiente deixe o microfone surdo (alto demais) ou sensivel demais
+        ouvido.energy_threshold = min(max(ouvido.energy_threshold, 250), 3500)
+
+    def descartar_audio_velho():
+        # joga fora o que o microfone captou enquanto o Jarvis falava (a propria voz dele)
+        try:
+            stream = fonte.stream.pyaudio_stream
+            sobra = stream.get_read_available()
+            while sobra > 0:
+                stream.read(min(sobra, fonte.CHUNK), exception_on_overflow=False)
+                sobra = stream.get_read_available()
+        except Exception:
+            pass
+
+    def entender(audio):
+        """Pede ao Google as possiveis transcricoes e prefere a que tem "Jarvis"."""
+        resultado = ouvido.recognize_google(audio, language="pt-BR", show_all=True)
+        opcoes = [a.get("transcript", "").lower().strip() for a in (resultado or {}).get("alternative", [])]
+        opcoes = [o for o in opcoes if o]
+        if not opcoes:
+            raise sr.UnknownValueError()
+        if PRECISA_CHAMAR_JARVIS and not aguardando_comando:
+            for o in opcoes:
+                if achar_nome(o):
+                    return o
+        return opcoes[0]
+
     try:
-        with sr.Microphone(device_index=mic_index) as mic:
-            avisar("iniciando", "Calibrando o microfone, silêncio um instante...")
-            ouvido.adjust_for_ambient_noise(mic, duration=1.5)
+        avisar("iniciando", "Calibrando o microfone, silêncio um instante...")
+        abrir_microfone()
         avisar("iniciando", f"Microfone: {sr.Microphone.list_microphone_names()[mic_index] if mic_index is not None else 'padrão do Windows'} | ruído {int(ouvido.energy_threshold)}")
     except Exception as erro:
         avisar("erro", f"Não consegui abrir o microfone: {erro}")
@@ -262,6 +324,8 @@ def cerebro():
         avisar("erro", problema)
         falar(problema)
     ultimo = "Pode falar, senhor."
+    aguardando_comando = False   # depois de "Jarvis" sozinho, a proxima frase nao precisa do nome
+    falhas_microfone = 0
     while not fechando.is_set():
         if pausado.is_set():
             avisar("pausado", "Pausado (clique duplo para voltar)")
@@ -269,26 +333,35 @@ def cerebro():
                 fechando.wait(0.3)
             continue
 
-        avisar("ouvindo", ultimo)
+        avisar("ouvindo", "Pode falar, senhor." if aguardando_comando else ultimo)
+        descartar_audio_velho()
         try:
-            with sr.Microphone(device_index=mic_index) as mic:
-                ligar_medidor(mic)
-                audio = ouvido.listen(mic, timeout=8, phrase_time_limit=10)
+            audio = ouvido.listen(fonte, timeout=6, phrase_time_limit=15)
             nivel["mic"] = 0.0
+            falhas_microfone = 0
+            ajustar_sensibilidade()
         except sr.WaitTimeoutError:
+            ajustar_sensibilidade()
             continue
         except Exception as erro:
+            falhas_microfone += 1
             avisar("erro", f"Erro no microfone: {erro}")
             fechando.wait(3)
+            if falhas_microfone >= 2:      # microfone desconectado/travado: tenta reabrir
+                try:
+                    abrir_microfone()
+                except Exception as erro2:
+                    avisar("erro", f"Não consegui reabrir o microfone: {erro2}")
             continue
         if pausado.is_set():
             continue
 
         avisar("entendendo", "...")
         try:
-            pedido = ouvido.recognize_google(audio, language="pt-BR").lower()
+            pedido = entender(audio)
         except sr.UnknownValueError:
-            ultimo = "Ouvi um som, mas não entendi. Fale mais perto e mais claro."
+            if duracao(audio) > 1.2:       # barulhos curtos (tosse, porta) sao ignorados em silencio
+                ultimo = "Ouvi um som, mas não entendi. Fale mais perto e mais claro."
             continue
         except sr.RequestError:
             avisar("erro", "Sem internet para entender a voz.")
@@ -301,15 +374,17 @@ def cerebro():
                 f.write(f"{datetime.datetime.now():%H:%M:%S} OUVI: {pedido}\n")
         except Exception:
             pass
-        if PRECISA_CHAMAR_JARVIS:
-            nome = next((n for n in NOMES if n in pedido), None)
+        if PRECISA_CHAMAR_JARVIS and not aguardando_comando:
+            nome = achar_nome(pedido)
             if not nome:
                 ultimo = f'Ouvi: "{pedido}"\n(comece com "Jarvis" para eu responder)'
                 continue
-            pedido = pedido.replace(nome, "").strip(" ,.")
+            pedido = pedido.replace(nome, "", 1).strip(" ,.!?")
             if not pedido:
                 falar("Sim, senhor?")
+                aguardando_comando = True
                 continue
+        aguardando_comando = False
 
         ultimo = "Pode falar, senhor."
         pc = any(p in pedido for p in ["pc", "computador", "máquina", "notebook", "windows"])
