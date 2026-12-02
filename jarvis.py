@@ -96,7 +96,7 @@ def comando_local(pedido):
         return True
     return False
 
-falar("Sistemas online. Olá, senhor.")
+falar("Sistemas online. Olá, Beto.")
 problema = nucleo.verificar_ollama(MODELO)
 if problema:
     falar(problema)

@@ -220,7 +220,7 @@ def cerebro():
         avisar("erro", f"Não consegui abrir o microfone: {erro}")
         return
 
-    falar("Sistemas online. Olá, senhor.")
+    falar("Sistemas online. Olá, Beto.")
     problema = nucleo.verificar_ollama(MODELO)
     if problema:
         avisar("erro", problema)
