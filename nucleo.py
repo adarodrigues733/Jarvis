@@ -20,6 +20,7 @@ PADRAO = {
     "voz": "pt-BR-AntonioNeural",
     "precisa_chamar_jarvis": True,
     "mensagens_lembradas": 20,
+    "visual": "rosto",
 }
 
 # ---------------------------------------------------------------- configuracao

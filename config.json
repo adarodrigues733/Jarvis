@@ -1,7 +1,8 @@
 {
-  "_ajuda": "Abra com o Bloco de Notas, mude os valores e reinicie o Jarvis. Modelos: gemma3:4b (padrao), gemma3:1b (PC fraco), qwen2.5:7b (mais esperto, precisa de 16 GB de RAM). Depois de trocar o modelo, rode o instalar.bat para baixa-lo. Vozes: pt-BR-AntonioNeural (masculina) ou pt-BR-FranciscaNeural (feminina).",
+  "_ajuda": "Abra com o Bloco de Notas, mude os valores e reinicie o Jarvis. Modelos: gemma3:4b (padrao), gemma3:1b (PC fraco), qwen2.5:7b (mais esperto, precisa de 16 GB de RAM). Depois de trocar o modelo, rode o instalar.bat para baixa-lo. Vozes: pt-BR-AntonioNeural (masculina) ou pt-BR-FranciscaNeural (feminina). Visual: \"rosto\" ou \"circulo\" (tambem da para trocar no botao direito do Jarvis).",
   "modelo": "gemma3:4b",
   "voz": "pt-BR-AntonioNeural",
   "precisa_chamar_jarvis": true,
-  "mensagens_lembradas": 20
+  "mensagens_lembradas": 20,
+  "visual": "rosto"
 }

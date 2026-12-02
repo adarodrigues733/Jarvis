@@ -1,7 +1,7 @@
 # Jarvis - tela nova (HUD) feita com PySide6: brilho neon, bordas lisas e transparencia de verdade.
 # - Arraste com o botao esquerdo para mudar de lugar
 # - Clique duplo: pausa / volta a ouvir
-# - Botao direito: menu (pausar, fechar)
+# - Botao direito: menu (pausar, trocar entre rosto e circulo, fechar)
 # A versao antiga (Tkinter) continua no jarvis_tela.pyw, caso precise.
 import os
 import sys
@@ -15,7 +15,7 @@ from PySide6.QtGui import (QColor, QPainter, QPen, QBrush, QFont, QRadialGradien
                            QPainterPath, QFontMetrics, QGuiApplication, QAction)
 from PySide6.QtWidgets import QApplication, QWidget, QMenu
 
-from cerebro_voz import CORES, eventos, pausado, fechando, avisar, iniciar, nivel
+from cerebro_voz import CONFIG, CORES, eventos, pausado, fechando, avisar, iniciar, nivel
 
 LARG, ALT = 320, 380        # tamanho da janela
 CX, CY = LARG / 2, 140      # centro do circulo
@@ -57,6 +57,12 @@ class Hud(QWidget):
         self.letras = 0.0                  # efeito de digitacao
         self.arraste = None
         self.ondas = [random.uniform(0, math.tau) for _ in range(6)]
+        self.visual = CONFIG.get("visual", "rosto")   # "rosto" ou "circulo" (config.json)
+        self.olho_aberto = 1.0             # 1 = aberto, 0 = fechado (piscar)
+        self.proxima_piscada = 2.0
+        self.olhar = QPointF(0, 0)         # para onde as pupilas olham
+        self.alvo_olhar = QPointF(0, 0)
+        self.proximo_olhar = 1.5
 
         self.fonte_legenda = QFont("Segoe UI", 9)
         self.fonte_estado = QFont("Segoe UI", 7, QFont.Bold)
@@ -102,6 +108,21 @@ class Hud(QWidget):
             alvo = 0.0
         self.energia += (alvo - self.energia) * 0.18
 
+        # rosto: piscar e olhar ao redor de vez em quando
+        if self.t >= self.proxima_piscada:
+            fase = (self.t - self.proxima_piscada) / 0.16
+            self.olho_aberto = abs(1 - 2 * min(fase, 1.0))
+            if fase >= 1:
+                self.olho_aberto = 1.0
+                self.proxima_piscada = self.t + random.uniform(2.5, 6.0)
+        if self.t >= self.proximo_olhar:
+            if self.estado == "pensando":        # pensando: olha para cima, de lado
+                self.alvo_olhar = QPointF(random.choice([-3.5, 3.5]), -3)
+            else:
+                self.alvo_olhar = QPointF(random.uniform(-3.5, 3.5), random.uniform(-1.5, 1.5))
+            self.proximo_olhar = self.t + random.uniform(1.0, 3.5)
+        self.olhar += (self.alvo_olhar - self.olhar) * 0.12
+
         if self.letras < len(self.legenda):
             self.letras = min(len(self.legenda), self.letras + 1.6)
         self.update()
@@ -114,6 +135,189 @@ class Hud(QWidget):
         centro = QPointF(CX, CY)
         e = self.energia
 
+        if self.visual == "rosto":
+            self.desenhar_rosto(p, cor, e)
+        else:
+            self.desenhar_circulo(p, cor, centro, e)
+
+        # estado + relogio
+        p.setFont(self.fonte_estado)
+        p.setPen(com_alfa(cor, 230))
+        texto = f"{NOMES_ESTADO.get(self.estado, '')}  ·  {datetime.datetime.now():%H:%M}"
+        p.drawText(QRectF(0, CY + RAIO + 16, LARG, 14), Qt.AlignCenter, texto)
+
+        # legenda com efeito de digitacao
+        visivel = self.legenda[:int(self.letras)]
+        if visivel:
+            p.setFont(self.fonte_legenda)
+            met = QFontMetrics(self.fonte_legenda)
+            largura_texto = LARG - 36
+            caixa_txt = met.boundingRect(0, 0, largura_texto, 200, Qt.TextWordWrap | Qt.AlignHCenter,
+                                         self.legenda)
+            altura = min(caixa_txt.height(), ALT - (CY + RAIO + 40) - 18)
+            caixa = QRectF(10, CY + RAIO + 36, LARG - 20, altura + 16)
+            p.setPen(QPen(com_alfa(cor, 120), 1))
+            p.setBrush(QColor(6, 14, 24, 215))
+            p.drawRoundedRect(caixa, 12, 12)
+            p.setPen(QColor(230, 247, 255))
+            p.drawText(caixa.adjusted(8, 8, -8, -8), Qt.TextWordWrap | Qt.AlignHCenter | Qt.AlignTop, visivel)
+        p.end()
+
+    def desenhar_rosto(self, p, cor, e):
+        """Rosto holografico: pisca, olha ao redor, mexe a boca ao falar."""
+        t = self.t
+        falando = nivel.get("falando", False)
+        if self.estado == "erro" and int(t * 6) % 7 == 0:       # pequena falha de holograma
+            p.translate(random.uniform(-3, 3), 0)
+        y0 = CY + 2 * math.sin(t * 1.3)                          # flutua de leve
+        x0 = CX
+
+        def neon(caminho, largura=2.0, forca=1.0):
+            p.setBrush(Qt.NoBrush)
+            for extra, alfa in ((7, 35), (3.5, 80), (0, 240)):
+                p.setPen(QPen(com_alfa(cor, alfa * forca), largura + extra, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+                p.drawPath(caminho)
+
+        def espelhado(pontos):
+            """Monta um contorno simetrico a partir do lado direito (lista de curvas)."""
+            c = QPainterPath(QPointF(x0, y0 + pontos[0][1]))
+            for (c1x, c1y), (c2x, c2y), (px, py) in pontos[1:]:
+                c.cubicTo(x0 + c1x, y0 + c1y, x0 + c2x, y0 + c2y, x0 + px, y0 + py)
+            for (c1x, c1y), (c2x, c2y), (px, py) in reversed(list(zip(
+                    [q[0] for q in pontos[1:]], [q[1] for q in pontos[1:]], [(0, pontos[0][1])] + [q[2] for q in pontos[1:-1]]))):
+                c.cubicTo(x0 - c2x, y0 + c2y, x0 - c1x, y0 + c1y, x0 - px, y0 + py)
+            return c
+
+        # aura atras da cabeca
+        aura = QRadialGradient(QPointF(x0, y0 - 5), 125)
+        aura.setColorAt(0.35, com_alfa(cor, 60 + 80 * e))
+        aura.setColorAt(1.0, com_alfa(cor, 0))
+        p.setPen(Qt.NoPen)
+        p.setBrush(QBrush(aura))
+        p.drawEllipse(QPointF(x0, y0 - 5), 125, 125)
+
+        # ombros e pescoco
+        corpo = QPainterPath(QPointF(x0 - 118, y0 + 118))
+        corpo.cubicTo(x0 - 100, y0 + 96, x0 - 60, y0 + 90, x0 - 30, y0 + 84)
+        corpo.lineTo(x0 - 26, y0 + 58)
+        corpo.moveTo(x0 + 26, y0 + 58)
+        corpo.lineTo(x0 + 30, y0 + 84)
+        corpo.cubicTo(x0 + 60, y0 + 90, x0 + 100, y0 + 96, x0 + 118, y0 + 118)
+        neon(corpo, 1.6, 0.7)
+        gola = QPainterPath(QPointF(x0 - 30, y0 + 84))
+        gola.quadTo(x0, y0 + 104, x0 + 30, y0 + 84)
+        neon(gola, 1.2, 0.5)
+
+        # cabeca (preenchimento escuro translucido + contorno neon)
+        cabeca = espelhado([
+            (0, -92),
+            ((40, -93), (63, -70), (63, -38)),     # testa -> tempora
+            ((63, -8), (60, 20), (46, 46)),        # bochecha
+            ((32, 66), (16, 76), (0, 77)),         # queixo
+        ])
+        preench = QRadialGradient(QPointF(x0, y0 - 20), 100)
+        preench.setColorAt(0.0, QColor(16, 34, 52, 235))
+        preench.setColorAt(1.0, QColor(4, 10, 18, 235))
+        p.setPen(Qt.NoPen)
+        p.setBrush(QBrush(preench))
+        p.drawPath(cabeca)
+
+        # linhas de holograma dentro da cabeca + faixa de varredura descendo
+        p.save()
+        p.setClipPath(cabeca)
+        p.setPen(QPen(com_alfa(cor, 28), 1))
+        for i in range(-95, 80, 7):
+            p.drawLine(QPointF(x0 - 70, y0 + i), QPointF(x0 + 70, y0 + i))
+        for i in range(-60, 61, 15):                               # curvas de volume do rosto
+            p.setPen(QPen(com_alfa(cor, 22), 1))
+            p.drawArc(QRectF(x0 - abs(i) * 1.05 - 2, y0 - 92, 2 * abs(i) * 1.05 + 4, 170), 0, 360 * 16)
+        varre = y0 - 95 + ((t * 70) % 190)
+        faixa = QRadialGradient(QPointF(x0, varre), 70)
+        faixa.setColorAt(0.0, com_alfa(cor, 70))
+        faixa.setColorAt(1.0, com_alfa(cor, 0))
+        p.setPen(Qt.NoPen)
+        p.setBrush(QBrush(faixa))
+        p.drawRect(QRectF(x0 - 70, varre - 3, 140, 6))
+        p.restore()
+        neon(cabeca, 2.2)
+
+        # orelhas (acendem com o som do microfone)
+        for lado in (-1, 1):
+            orelha = QPainterPath(QPointF(x0 + lado * 62, y0 - 16))
+            orelha.cubicTo(x0 + lado * 74, y0 - 20, x0 + lado * 74, y0 + 12, x0 + lado * 60, y0 + 16)
+            neon(orelha, 1.6, 0.6 + (0.8 * e if self.estado == "ouvindo" else 0))
+            if self.estado == "ouvindo" and e > 0.05:
+                for k in range(1, 3):                              # ondas de som entrando
+                    p.setPen(QPen(com_alfa(cor, 160 * e / k), 1.5))
+                    r = 8 + k * 7
+                    p.drawArc(QRectF(x0 + lado * 80 - r, y0 - r, 2 * r, 2 * r),
+                              (90 if lado > 0 else -90) * 16 - 50 * 16, 100 * 16)
+
+        # sobrancelhas (sobem quando pensa ou quando ha erro)
+        sobe = {"pensando": 5, "entendendo": 3, "erro": -2}.get(self.estado, 0)
+        for lado in (-1, 1):
+            sb = QPainterPath(QPointF(x0 + lado * 12, y0 - 26 - sobe * (0.6 if lado < 0 else 1)))
+            sb.quadTo(x0 + lado * 25, y0 - 34 - sobe, x0 + lado * 40, y0 - 27 - sobe * 0.5)
+            neon(sb, 2.2, 0.9)
+
+        # olhos: amendoa + iris brilhante + pupila; piscam e olham ao redor
+        abre = self.olho_aberto * (1.0 + 0.15 * (e if self.estado == "ouvindo" else 0))
+        for lado in (-1, 1):
+            ex, ey = x0 + lado * 25, y0 - 8
+            olho = QPainterPath(QPointF(ex - 14, ey))
+            olho.cubicTo(ex - 8, ey - 9 * abre, ex + 8, ey - 9 * abre, ex + 14, ey)
+            olho.cubicTo(ex + 8, ey + 7 * abre, ex - 8, ey + 7 * abre, ex - 14, ey)
+            if abre > 0.15:
+                p.save()
+                p.setClipPath(olho)
+                ix, iy = ex + self.olhar.x(), ey + self.olhar.y()
+                iris = QRadialGradient(QPointF(ix, iy), 8)
+                iris.setColorAt(0.0, misturar(cor, QColor("white"), 0.7))
+                iris.setColorAt(0.55, cor)
+                iris.setColorAt(1.0, com_alfa(cor, 60))
+                p.setPen(Qt.NoPen)
+                p.setBrush(QBrush(iris))
+                p.drawEllipse(QPointF(ix, iy), 7, 7)
+                p.setBrush(QColor(4, 10, 18))
+                p.drawEllipse(QPointF(ix, iy), 2.6, 2.6)
+                p.setBrush(QColor(255, 255, 255, 220))
+                p.drawEllipse(QPointF(ix - 2, iy - 2), 1.3, 1.3)
+                p.restore()
+            neon(olho, 1.6)
+
+        # nariz
+        nariz = QPainterPath(QPointF(x0 - 2, y0 + 2))
+        nariz.cubicTo(x0 - 4, y0 + 12, x0 - 9, y0 + 20, x0 - 6, y0 + 24)
+        nariz.quadTo(x0, y0 + 27, x0 + 6, y0 + 24)
+        neon(nariz, 1.3, 0.6)
+
+        # boca: abre conforme a voz do Jarvis
+        abertura = (3 + 11 * e) if falando else 0
+        sorriso = 3 if self.estado in ("ouvindo", "iniciando") else (-1 if self.estado == "erro" else 1)
+        my, mw = y0 + 42, 19 + (2 if falando else 0)
+        boca = QPainterPath(QPointF(x0 - mw, my))
+        boca.cubicTo(x0 - 8, my - 4 + sorriso * 0.3, x0 + 8, my - 4 + sorriso * 0.3, x0 + mw, my)
+        if abertura > 0.5:
+            boca.cubicTo(x0 + 8, my + abertura + sorriso, x0 - 8, my + abertura + sorriso, x0 - mw, my)
+            p.setPen(Qt.NoPen)
+            p.setBrush(QColor(2, 6, 12, 240))
+            p.drawPath(boca)
+        else:
+            boca.moveTo(x0 - mw, my)
+            boca.cubicTo(x0 - 8, my + sorriso + 2, x0 + 8, my + sorriso + 2, x0 + mw, my)
+        neon(boca, 1.8)
+
+        # pensando: pontinhos girando em volta da cabeca
+        if self.estado in ("pensando", "entendendo"):
+            for k in range(3):
+                a = t * 3 + k * math.tau / 3
+                pt = QPointF(x0 + 82 * math.cos(a), y0 - 10 + 30 * math.sin(a))
+                p.setPen(Qt.NoPen)
+                p.setBrush(com_alfa(cor, 220))
+                p.drawEllipse(pt, 3, 3)
+        p.resetTransform()
+
+    def desenhar_circulo(self, p, cor, centro, e):
         # brilho externo (aura)
         aura = QRadialGradient(centro, RAIO + 30)
         aura.setColorAt(0.55, com_alfa(cor, 70 + 90 * e))
@@ -189,29 +393,6 @@ class Hud(QWidget):
         p.setFont(self.fonte_j)
         p.drawText(QRectF(CX - 30, CY - 30, 60, 60), Qt.AlignCenter, "J")
 
-        # estado + relogio
-        p.setFont(self.fonte_estado)
-        p.setPen(com_alfa(cor, 230))
-        texto = f"{NOMES_ESTADO.get(self.estado, '')}  ·  {datetime.datetime.now():%H:%M}"
-        p.drawText(QRectF(0, CY + RAIO + 16, LARG, 14), Qt.AlignCenter, texto)
-
-        # legenda com efeito de digitacao
-        visivel = self.legenda[:int(self.letras)]
-        if visivel:
-            p.setFont(self.fonte_legenda)
-            met = QFontMetrics(self.fonte_legenda)
-            largura_texto = LARG - 36
-            caixa_txt = met.boundingRect(0, 0, largura_texto, 200, Qt.TextWordWrap | Qt.AlignHCenter,
-                                         self.legenda)
-            altura = min(caixa_txt.height(), ALT - (CY + RAIO + 40) - 18)
-            caixa = QRectF(10, CY + RAIO + 36, LARG - 20, altura + 16)
-            p.setPen(QPen(com_alfa(cor, 120), 1))
-            p.setBrush(QColor(6, 14, 24, 215))
-            p.drawRoundedRect(caixa, 12, 12)
-            p.setPen(QColor(230, 247, 255))
-            p.drawText(caixa.adjusted(8, 8, -8, -8), Qt.TextWordWrap | Qt.AlignHCenter | Qt.AlignTop, visivel)
-        p.end()
-
     # ------------------------------------------------------------ mouse
     def mousePressEvent(self, ev):
         if ev.button() == Qt.LeftButton:
@@ -234,11 +415,17 @@ class Hud(QWidget):
                            "QMenu::item{padding:6px 18px;border-radius:4px}"
                            "QMenu::item:selected{background:#123049}")
         pausar = QAction("Pausar / continuar", menu, triggered=self.alternar_pausa)
+        outro = "círculo" if self.visual == "rosto" else "rosto"
+        trocar = QAction(f"Mostrar {outro}", menu, triggered=self.trocar_visual)
         fechar = QAction("Fechar o Jarvis", menu, triggered=self.fechar)
         menu.addAction(pausar)
+        menu.addAction(trocar)
         menu.addSeparator()
         menu.addAction(fechar)
         menu.exec(ev.globalPos())
+
+    def trocar_visual(self):
+        self.visual = "circulo" if self.visual == "rosto" else "rosto"
 
     def alternar_pausa(self):
         if pausado.is_set():
