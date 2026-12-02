@@ -1,18 +1,18 @@
 # Jarvis - versao gratis, IA rodando no seu proprio PC (Ollama)
 import os
-import json
 import webbrowser
 import datetime
-import urllib.request
 import asyncio
 import tempfile
 import speech_recognition as sr
 import pyttsx3
 import edge_tts
 import pygame
+import nucleo
 
-MODELO = "gemma3:4b"   # troque por "gemma3:1b" se o PC for fraco/lento
-VOZ = "pt-BR-AntonioNeural"   # voz masculina. Feminina: "pt-BR-FranciscaNeural"
+CONFIG = nucleo.carregar_config()   # mude o modelo, a voz etc. no arquivo config.json
+MODELO = CONFIG["modelo"]
+VOZ = CONFIG["voz"]
 
 pygame.mixer.init()
 ARQUIVO_AUDIO = os.path.join(tempfile.gettempdir(), "jarvis_fala.mp3")
@@ -38,12 +38,11 @@ except Exception:
 
 # Jeitos que o Google costuma escrever "Jarvis"
 NOMES = ["jarvis", "jarvas", "jarbas", "jarves", "javis", "jervis", "jarvi", "jarviz", "travis", "charles"]
-historico = [{
-    "role": "system",
-    "content": ("Você é o Jarvis, assistente pessoal educado e espirituoso. "
-                "Chame o usuário de 'senhor'. Responda sempre em português do Brasil, "
-                "em no máximo 3 frases curtas, sem emojis nem markdown, pois a resposta será falada."),
-}]
+memoria = nucleo.Cerebro(
+    ("Você é o Jarvis, assistente pessoal educado e espirituoso. "
+     "Chame o usuário de 'senhor'. Responda sempre em português do Brasil, "
+     "em no máximo 3 frases curtas, sem emojis nem markdown, pois a resposta será falada."),
+    CONFIG)
 
 def falar(texto):
     print("Jarvis:", texto)
@@ -97,42 +96,38 @@ def comando_local(pedido):
         return True
     return False
 
-def perguntar_ia(pedido):
-    historico.append({"role": "user", "content": pedido})
-    dados = json.dumps({
-        "model": MODELO,
-        "messages": [historico[0]] + historico[1:][-20:],
-        "stream": False,
-    }).encode("utf-8")
-    req = urllib.request.Request("http://localhost:11434/api/chat", data=dados,
-                                 headers={"Content-Type": "application/json"})
-    with urllib.request.urlopen(req, timeout=180) as resp:
-        texto = json.loads(resp.read())["message"]["content"].strip()
-    historico.append({"role": "assistant", "content": texto})
-    return texto
-
 falar("Sistemas online. Olá, senhor.")
+problema = nucleo.verificar_ollama(MODELO)
+if problema:
+    falar(problema)
 while True:
     pedido = ouvir()
     if not pedido:
         continue
     print("Você:", pedido)
 
-    nome = next((n for n in NOMES if n in pedido), None)
-    if not nome:                    # só responde quando você chama "Jarvis"
-        print("(comece a frase com 'Jarvis')")
-        continue
-    pedido = pedido.replace(nome, "").strip(" ,.")
+    if CONFIG["precisa_chamar_jarvis"]:
+        nome = next((n for n in NOMES if n in pedido), None)
+        if not nome:                # só responde quando você chama "Jarvis"
+            print("(comece a frase com 'Jarvis')")
+            continue
+        pedido = pedido.replace(nome, "").strip(" ,.")
 
     if "desligar" in pedido:
         falar("Desligando. Até logo, senhor.")
         break
+    resposta_memoria = nucleo.comando_memoria(memoria, pedido)
+    if resposta_memoria:
+        falar(resposta_memoria)
+        continue
     if comando_local(pedido):
         continue
     if pedido:
         try:
             falar("Um momento.")
-            falar(perguntar_ia(pedido))
+            falar(memoria.perguntar(pedido))
+        except nucleo.CerebroIndisponivel as erro:
+            falar(str(erro))
         except Exception as erro:
             print("Erro na IA:", erro)
             falar("Desculpe, senhor, meu cérebro não respondeu. Verifique se o Ollama está aberto.")

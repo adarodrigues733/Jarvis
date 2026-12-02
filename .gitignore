@@ -1,0 +1,6 @@
+# Dados pessoais e arquivos locais (o repositorio e publico!)
+memoria/
+jarvis_log.txt
+mic.txt
+__pycache__/
+*.tmp

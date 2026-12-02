@@ -37,8 +37,10 @@ if errorlevel 1 (
   exit /b
 )
 echo.
-echo [4/4] Baixando o cerebro do Jarvis (cerca de 3 GB, pode demorar^)...
-ollama pull gemma3:4b
+set "MODELO=gemma3:4b"
+for /f "usebackq delims=" %%m in (`py -3.13 -c "import nucleo; print(nucleo.carregar_config()['modelo'])"`) do set "MODELO=%%m"
+echo [4/4] Baixando o cerebro do Jarvis: %MODELO% (alguns GB, pode demorar^)...
+ollama pull %MODELO%
 if errorlevel 1 (
   echo [!] Erro ao baixar o modelo. Abra o programa Ollama e rode este instalador de novo.
   pause

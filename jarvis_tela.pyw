@@ -3,7 +3,6 @@
 # - Clique duplo: pausa / volta a ouvir
 # - Botao direito: menu (fechar)
 import os
-import json
 import math
 import queue
 import asyncio
@@ -14,15 +13,18 @@ import datetime
 import urllib.request
 import subprocess
 import tkinter as tk
+import nucleo
+from nucleo import data_por_extenso
 
 def ctypes_lock():
     import ctypes
     ctypes.windll.user32.LockWorkStation()
 
 PASTA = os.path.dirname(os.path.abspath(__file__))
-MODELO = "gemma3:4b"                 # troque por "gemma3:1b" se o PC for fraco/lento
-VOZ = "pt-BR-AntonioNeural"          # feminina: "pt-BR-FranciscaNeural"
-PRECISA_CHAMAR_JARVIS = True         # False = responde tudo o que ouvir (sem dizer "Jarvis")
+CONFIG = nucleo.carregar_config()    # mude o modelo, a voz etc. no arquivo config.json
+MODELO = CONFIG["modelo"]
+VOZ = CONFIG["voz"]
+PRECISA_CHAMAR_JARVIS = CONFIG["precisa_chamar_jarvis"]   # False = responde tudo o que ouvir
 NOMES = ["jarvis", "jarvas", "jarbas", "jarves", "javis", "jervis", "jarvi", "jarviz", "travis", "charles"]
 
 CORES = {  # cor do circulo em cada estado
@@ -47,15 +49,6 @@ def avisar(estado, texto=None):
                 f.write(f"{datetime.datetime.now():%H:%M:%S} [{estado}] {texto}\n")
         except Exception:
             pass
-
-DIAS = ["segunda-feira", "terça-feira", "quarta-feira", "quinta-feira", "sexta-feira", "sábado", "domingo"]
-MESES = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto",
-         "setembro", "outubro", "novembro", "dezembro"]
-
-def data_por_extenso(com_hora=False):
-    d = datetime.datetime.now()
-    texto = f"{DIAS[d.weekday()]}, {d.day} de {MESES[d.month - 1]} de {d.year}"
-    return texto + (f", {d:%H:%M}" if com_hora else "")
 
 # ---------------------------------------------------------------- cerebro (roda em segundo plano)
 def cerebro():
@@ -84,15 +77,14 @@ def cerebro():
     except Exception:
         pass
 
-    historico = [{
-        "role": "system",
-        "content": ("Você é o Jarvis, assistente pessoal educado e espirituoso. "
-                    "Chame o usuário de 'senhor'. Responda sempre em português do Brasil, "
-                    "em no máximo 3 frases curtas, sem emojis nem markdown, pois a resposta será falada. "
-                    "IMPORTANTE: você NÃO consegue tocar músicas, abrir programas, mandar mensagens nem "
-                    "mexer no computador por conta própria. Se pedirem algo assim, diga honestamente que "
-                    "ainda não sabe fazer isso, nunca finja que fez."),
-    }]
+    memoria = nucleo.Cerebro(
+        ("Você é o Jarvis, assistente pessoal educado e espirituoso. "
+         "Chame o usuário de 'senhor'. Responda sempre em português do Brasil, "
+         "em no máximo 3 frases curtas, sem emojis nem markdown, pois a resposta será falada. "
+         "IMPORTANTE: você NÃO consegue tocar músicas, abrir programas, mandar mensagens nem "
+         "mexer no computador por conta própria. Se pedirem algo assim, diga honestamente que "
+         "ainda não sabe fazer isso, nunca finja que fez."),
+        CONFIG)
 
     def falar(texto):
         avisar("falando", texto)
@@ -106,19 +98,6 @@ def cerebro():
         except Exception:
             voz_reserva.say(texto)
             voz_reserva.runAndWait()
-
-    def perguntar_ia(pedido):
-        historico.append({"role": "user", "content": pedido})
-        agora = {"role": "system", "content": "Informação real do computador agora: " + data_por_extenso(True)
-                 + ". Use isso se perguntarem data, dia ou hora; você não sabe nada que aconteceu depois do seu treinamento."}
-        dados = json.dumps({"model": MODELO, "messages": [historico[0], agora] + historico[1:][-20:],
-                            "stream": False}).encode("utf-8")
-        req = urllib.request.Request("http://localhost:11434/api/chat", data=dados,
-                                     headers={"Content-Type": "application/json"})
-        with urllib.request.urlopen(req, timeout=180) as resp:
-            texto = json.loads(resp.read())["message"]["content"].strip()
-        historico.append({"role": "assistant", "content": texto})
-        return texto
 
     def tecla_midia(codigo, vezes=1):
         import ctypes
@@ -242,6 +221,10 @@ def cerebro():
         return
 
     falar("Sistemas online. Olá, senhor.")
+    problema = nucleo.verificar_ollama(MODELO)
+    if problema:
+        avisar("erro", problema)
+        falar(problema)
     ultimo = "Pode falar, senhor."
     while not fechando.is_set():
         if pausado.is_set():
@@ -313,12 +296,20 @@ def cerebro():
             falar("Desligando. Até logo, senhor.")
             avisar("fechar")
             return
+        resposta_memoria = nucleo.comando_memoria(memoria, pedido)
+        if resposta_memoria:
+            falar(resposta_memoria)
+            continue
         if comando_local(pedido):
             continue
         avisar("pensando", f"Você: {pedido}")
         try:
-            falar(perguntar_ia(pedido))
-        except Exception:
+            falar(memoria.perguntar(pedido))
+        except nucleo.CerebroIndisponivel as erro:
+            avisar("erro", str(erro))
+            falar(str(erro))
+        except Exception as erro:
+            avisar("erro", f"Erro na IA: {erro}")
             falar("Desculpe, senhor, meu cérebro não respondeu. Verifique se o Ollama está aberto.")
 
 # ---------------------------------------------------------------- tela
