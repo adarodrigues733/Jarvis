@@ -64,6 +64,11 @@ class Hud(QWidget):
         self.ondas = [random.uniform(0, math.tau) for _ in range(6)]
         self.visual = CONFIG.get("visual", "rosto")   # "rosto", "circulo" ou "imagem" (config.json)
         self.imagem = self.carregar_imagem()
+        self.boca = 0.0                    # abertura da boca da imagem (0 a 1)
+        self.sobrancelha = 0.0             # 0 = normal, 1 = levantadas
+        self.alvo_sobrancelha = 0.0
+        self.proxima_enfase = 1.0          # quando levantar as sobrancelhas de novo ao falar
+        self.aceno = 0.0                   # pequeno aceno de cabeca nas enfases
         if self.visual == "imagem" and self.imagem is None:
             self.visual = "rosto"
             self.legenda = "Imagem não encontrada: salve sua imagem como avatar.png (ou .jpg) na pasta do Jarvis."
@@ -133,6 +138,29 @@ class Hud(QWidget):
                 self.alvo_olhar = QPointF(random.uniform(-3.5, 3.5), random.uniform(-1.5, 1.5))
             self.proximo_olhar = self.t + random.uniform(1.0, 3.5)
         self.olhar += (self.alvo_olhar - self.olhar) * 0.12
+
+        # boca da imagem: abre e fecha em "silabas" enquanto o Jarvis fala
+        if nivel.get("falando"):
+            silaba = abs(math.sin(self.t * 9.1) * math.sin(self.t * 3.3 + 0.5)) ** 0.7
+            alvo_boca = 0.15 + 0.85 * silaba if random.random() > 0.04 else 0.0
+        else:
+            alvo_boca = 0.0
+        self.boca += (alvo_boca - self.boca) * 0.35
+
+        # expressoes: sobrancelhas sobem nas enfases da fala e quando pensa; acena com a cabeca
+        if self.t >= self.proxima_enfase:
+            if nivel.get("falando"):
+                self.alvo_sobrancelha = random.choice([0.0, 0.6, 1.0, 1.0])
+                if random.random() < 0.5:
+                    self.aceno = 1.0
+                self.proxima_enfase = self.t + random.uniform(0.6, 2.0)
+            else:
+                self.alvo_sobrancelha = 0.0
+                self.proxima_enfase = self.t + 0.5
+        if self.estado == "pensando":
+            self.alvo_sobrancelha = 0.8
+        self.sobrancelha += (self.alvo_sobrancelha - self.sobrancelha) * 0.12
+        self.aceno *= 0.93
 
         if self.letras < len(self.legenda):
             self.letras = min(len(self.legenda), self.letras + 1.6)
@@ -216,10 +244,28 @@ class Hud(QWidget):
         recorte.addEllipse(centro, r, r)
         p.setClipPath(recorte)
         p.fillPath(recorte, QColor(4, 10, 18))
-        p.setOpacity(0.78 + 0.2 * e)
         lado = self.imagem.width()
-        p.drawPixmap(QPointF(centro.x() - lado / 2 + desvio, centro.y() - lado / 2), self.imagem)
-        p.setOpacity(1.0)
+        # movimento da cabeca: respira parado, inclina e balanca ao falar, inclina pensando
+        if nivel.get("falando"):
+            angulo = 2.2 * math.sin(t * 1.1) + 1.0 * math.sin(t * 2.7)
+            dy = 1.6 * math.sin(t * 2.3) + 2.5 * self.boca + 5 * self.aceno * math.sin(self.aceno * math.pi)
+            dx = 1.5 * math.sin(t * 0.9)
+        elif self.estado == "pensando":
+            angulo, dx, dy = 4.0 + 0.8 * math.sin(t * 1.5), 2.0, -1.0
+        else:
+            angulo, dx, dy = 0.6 * math.sin(t * 0.5), 0.0, 0.8 * math.sin(t * 1.3)
+        p.save()
+        p.translate(centro.x() + dx, centro.y() + dy)
+        p.rotate(angulo)
+        p.scale(1.04, 1.04)                               # evita mostrar a borda ao inclinar
+        p.translate(-centro.x(), -centro.y())
+        topo_esq = QPointF(centro.x() - lado / 2 + desvio, centro.y() - lado / 2)
+        p.drawPixmap(topo_esq, self.imagem)
+        self.desenhar_olhos(p, topo_esq, lado)
+        if self.boca > 0.02:
+            self.desenhar_boca(p, topo_esq, lado)
+        p.restore()
+        p.fillPath(recorte, QColor(4, 10, 18, int(255 * max(0.0, 0.22 - 0.2 * e))))   # esmaece quando quieto
         # tom holografico da cor do estado
         p.setCompositionMode(QPainter.CompositionMode_Screen)
         tom = QRadialGradient(centro, r)
@@ -255,6 +301,83 @@ class Hud(QWidget):
             fora = RAIO + (12 if i % 4 == 0 else 9) + 10 * e * abs(math.sin(t * 5 + i))
             p.drawLine(QPointF(centro.x() + math.cos(a) * dentro, centro.y() + math.sin(a) * dentro),
                        QPointF(centro.x() + math.cos(a) * fora, centro.y() + math.sin(a) * fora))
+
+    def desenhar_olhos(self, p, topo_esq, lado):
+        """Pisca os olhos e levanta as sobrancelhas da imagem.
+        Posicao no config.json: "olhos": esquerdo [x, y], direito [x, y] e largura (0 a 1)."""
+        conf = CONFIG.get("olhos") or {}
+        largura = lado * float(conf.get("largura", 0.11))
+        meia_alt = lado * 0.035
+        fechado = 1.0 - self.olho_aberto
+        subir = self.sobrancelha * lado * 0.022
+        for chave, padrao in (("esquerdo", (0.37, 0.42)), ("direito", (0.63, 0.42))):
+            x, y = conf.get(chave, padrao)
+            ex, ey = topo_esq.x() + lado * float(x), topo_esq.y() + lado * float(y)
+            if subir > 0.3:          # sobrancelha: a faixa acima do olho sobe (bordas suaves)
+                for escala, parte in ((1.0, 0.35), (0.8, 0.65), (0.6, 1.0)):
+                    faixa = QPainterPath()
+                    faixa.addEllipse(QPointF(ex, ey - meia_alt * 2.0), largura * 0.85 * escala,
+                                     meia_alt * 1.8 * escala)
+                    p.save()
+                    p.setClipPath(faixa, Qt.IntersectClip)
+                    p.drawPixmap(QPointF(topo_esq.x(), topo_esq.y() - subir * parte), self.imagem)
+                    p.restore()
+            if fechado > 0.05:       # palpebra: a pele de cima desce sobre o olho
+                olho = QPainterPath()
+                olho.addEllipse(QPointF(ex, ey), largura * 0.6, meia_alt * 1.2)
+                borda = ey - meia_alt * 1.2 + meia_alt * 2.4 * fechado
+                cobre = QPainterPath()
+                cobre.addRect(QRectF(ex - largura, ey - meia_alt * 1.3, largura * 2, borda - ey + meia_alt * 1.3))
+                p.save()
+                p.setClipPath(olho.intersected(cobre), Qt.IntersectClip)
+                p.drawPixmap(QPointF(topo_esq.x(), topo_esq.y() + meia_alt * 1.3 * fechado), self.imagem)
+                p.restore()
+                p.save()
+                p.setClipPath(olho, Qt.IntersectClip)
+                sombra = QRadialGradient(QPointF(ex, ey), largura * 0.6)     # palpebra levemente sombreada
+                sombra.setColorAt(0.0, QColor(40, 25, 15, int(70 * fechado)))
+                sombra.setColorAt(1.0, QColor(40, 25, 15, int(110 * fechado)))
+                p.fillPath(olho, sombra)
+                p.setPen(QPen(QColor(25, 15, 10, int(170 * fechado)), max(1.0, lado * 0.008),
+                              Qt.SolidLine, Qt.RoundCap))
+                p.setBrush(Qt.NoBrush)
+                p.drawLine(QPointF(ex - largura * 0.6, borda), QPointF(ex + largura * 0.6, borda))
+                p.restore()
+
+    def desenhar_boca(self, p, topo_esq, lado):
+        """Mexe a boca da imagem: o queixo desce e aparece o escuro da boca aberta.
+        A posicao da boca vem do config.json ("boca": x, y e largura, de 0 a 1 na imagem)."""
+        conf = CONFIG.get("boca") or {}
+        mx = topo_esq.x() + lado * float(conf.get("x", 0.5))
+        my = topo_esq.y() + lado * float(conf.get("y", 0.68))
+        largura = lado * float(conf.get("largura", 0.25))
+        d = self.boca * lado * 0.045                      # quanto o queixo desce (em pixels)
+        queixo_l = largura * 1.9                         # largura do queixo que se mexe
+        queixo_a = lado * 0.2                            # altura do queixo
+
+        # o escuro de dentro da boca
+        interior = QRadialGradient(QPointF(mx, my + d * 0.5), largura * 0.5)
+        interior.setColorAt(0.0, QColor(8, 3, 3, 245))
+        interior.setColorAt(0.75, QColor(35, 14, 12, 225))
+        interior.setColorAt(1.0, QColor(60, 30, 25, 0))
+        p.setPen(Qt.NoPen)
+        p.setBrush(interior)
+        p.drawEllipse(QPointF(mx, my + d * 0.5), largura * 0.5, d * 0.75 + 1)
+
+        # o queixo (parte de baixo da imagem) deslocado para baixo
+        queixo = QPainterPath()
+        queixo.moveTo(mx - largura * 0.55, my + d)
+        queixo.quadTo(QPointF(mx, my + d + d * 0.6), QPointF(mx + largura * 0.55, my + d))
+        queixo.lineTo(mx + queixo_l / 2, my + d + queixo_a * 0.25)
+        queixo.quadTo(QPointF(mx + queixo_l * 0.45, my + d + queixo_a),
+                      QPointF(mx, my + d + queixo_a * 1.1))
+        queixo.quadTo(QPointF(mx - queixo_l * 0.45, my + d + queixo_a),
+                      QPointF(mx - queixo_l / 2, my + d + queixo_a * 0.25))
+        queixo.closeSubpath()
+        p.save()
+        p.setClipPath(queixo, Qt.IntersectClip)
+        p.drawPixmap(QPointF(topo_esq.x(), topo_esq.y() + d), self.imagem)
+        p.restore()
 
     def desenhar_rosto(self, p, cor, e):
         """Rosto holografico: pisca, olha ao redor, mexe a boca ao falar."""
