@@ -8,6 +8,8 @@ import pyttsx3
 import pygame
 import nucleo
 import clima
+import programas
+import agenda_email
 
 CONFIG = nucleo.carregar_config()   # mude o modelo, a voz etc. no arquivo config.json
 NOME = nucleo.NOME                  # como o Jarvis chama voce ("nome_usuario" no config.json)
@@ -91,9 +93,13 @@ def comando_local(pedido):
         falar("Abrindo o Google.")
         webbrowser.open("https://google.com")
         return True
-    if "abrir bloco de notas" in pedido:
-        falar("Abrindo o bloco de notas.")
-        os.system("notepad")
+    resposta_agenda = agenda_email.comando_agenda_email(pedido, CONFIG)
+    if resposta_agenda:
+        falar(resposta_agenda)
+        return True
+    resposta_programa = programas.comando_programa(pedido, NOME)
+    if resposta_programa:
+        falar(resposta_programa)
         return True
     return False
 

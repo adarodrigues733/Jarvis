@@ -13,6 +13,9 @@ import urllib.request
 import subprocess
 import nucleo
 import clima
+import programas
+import musica
+import agenda_email
 from nucleo import data_por_extenso
 
 def ctypes_lock():
@@ -284,66 +287,6 @@ def cerebro():
         except Exception:
             webbrowser.open(url)
 
-    def tocar_no_youtube(busca):
-        import re, urllib.parse
-        url = "https://www.youtube.com/results?search_query=" + urllib.parse.quote(busca)
-        try:
-            req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)",
-                                                       "Accept-Language": "pt-BR"})
-            html = urllib.request.urlopen(req, timeout=10).read().decode("utf-8", "ignore")
-            achou = re.search(r'"videoId":"([\w-]{11})"', html)
-            if achou:
-                url = "https://www.youtube.com/watch?v=" + achou.group(1)
-        except Exception as erro:
-            avisar("erro", f"Não achei o vídeo direto ({erro}), abrindo a busca.")
-        avisar("falando", f"Abrindo: {url}")
-        abrir_link(url)
-
-    def comando_musica(pedido):
-        # controles: funcionam no Spotify, YouTube e qualquer player
-        if any(p in pedido for p in ["pausar", "pausa a música", "pause", "parar a música", "para a música"]):
-            tecla_midia(0xB3); return "Pausado."
-        if any(p in pedido for p in ["continuar a música", "continua a música", "volta a tocar", "despausar"]):
-            tecla_midia(0xB3); return "Continuando."
-        if any(p in pedido for p in ["próxima", "pular música", "pula a música", "passa a música"]):
-            tecla_midia(0xB0); return "Próxima."
-        if any(p in pedido for p in ["música anterior", "voltar a música", "volta a música"]):
-            tecla_midia(0xB1); return None
-        if "aumentar o volume" in pedido or "aumenta o volume" in pedido:
-            tecla_midia(0xAF, 10); return None
-        if "diminuir o volume" in pedido or "diminui o volume" in pedido or "abaixa o volume" in pedido:
-            tecla_midia(0xAE, 10); return None
-
-        # "tocar metallica", "quero ouvir metallica", "põe metallica no youtube", "metallica no spotify"...
-        gatilhos = ["quero ouvir ", "quero escutar ", "ouvir ", "escutar ", "tocar ", "toca ", "toque ",
-                    "coloca ", "colocar ", "coloque ", "põe ", "poe ", "pôr ", "bota ", "botar ",
-                    "reproduzir ", "reproduz ", "play ", "procura ", "procurar ", "pesquisa ", "pesquisar ",
-                    "abre ", "abrir ", "abra "]
-        texto = " " + pedido + " "
-        quer_musica = any(" " + g in texto for g in gatilhos[:-3]) or "música" in pedido
-        cita_app = "youtube" in pedido or "spotify" in pedido
-        if not (quer_musica or cita_app):
-            return False
-        busca = texto
-        for g in sorted(gatilhos, key=len, reverse=True):
-            busca = busca.replace(" " + g, " ")
-        for lixo in ["no spotify", "do spotify", "spotify", "no youtube", "do youtube", "youtube", "uma música do", "uma música da", "uma música de", "alguma música do", "alguma música da", "alguma música de",
-                     "música de", "músicas do", "músicas da", "músicas de", "a música", "músicas", "música",
-                     "pra mim", "para mim", "por favor", " o ", " a ", " e "]:
-            busca = busca.replace(lixo, " ")
-        busca = " ".join(busca.split())
-        if not busca:
-            if cita_app:
-                return False          # so "abrir youtube"/"abrir spotify": deixa o comando de abrir cuidar
-            tecla_midia(0xB3); return "Tocando."
-        if "spotify" in pedido:
-            import urllib.parse
-            abrir_link("spotify:search:" + urllib.parse.quote(busca))
-            return f"Abri {busca} no Spotify, {NOME}. É só clicar no play."
-        tocar_no_youtube(busca)
-        return f"Tocando {busca} no YouTube, {NOME}."
-        return False
-
     def comando_local(pedido):
         if any(p in pedido for p in ["que dia", "qual dia", "que data", "qual a data", "qual é a data", "dia é hoje",
                                      "dia da semana", "data de hoje", "que mês", "qual mês", "que ano", "qual ano"]):
@@ -356,13 +299,19 @@ def cerebro():
             if resposta_clima:
                 falar(resposta_clima)
                 return True
-        try:
-            resposta = comando_musica(pedido)
+        if agenda_email.quer_agenda(pedido) or agenda_email.quer_emails(pedido):
+            avisar("pensando", f"Você: {pedido}")
+            resposta_agenda = agenda_email.comando_agenda_email(pedido, CONFIG)
+            if resposta_agenda:
+                falar(resposta_agenda)
+                return True
+        try:                                   # musica: tocar, pausar, proxima, volume...
+            resposta = musica.comando_musica(pedido, CONFIG)
         except Exception as erro:
             avisar("erro", f"Erro ao tocar: {erro}")
             falar(f"Desculpe, {NOME}, não consegui tocar isso.")
             return True
-        if resposta is not False:
+        if resposta is not None:
             if resposta:
                 falar(resposta)
             return True
@@ -381,14 +330,13 @@ def cerebro():
                     falar(f"Abrindo o {nome}.")
                     abrir_link(url)
                     return True
-            if "bloco de notas" in pedido:
-                falar("Abrindo o bloco de notas.")
-                os.startfile("notepad.exe")
-                return True
-            if "calculadora" in pedido:
-                falar("Abrindo a calculadora.")
-                os.startfile("calc.exe")
-                return True
+        try:                                   # programas e pastas: "abre o Excel", "fecha o Chrome"...
+            resposta_programa = programas.comando_programa(pedido, NOME)
+        except Exception as erro:
+            resposta_programa = f"Não consegui fazer isso, {NOME}: {erro}"
+        if resposta_programa:
+            falar(resposta_programa)
+            return True
         return False
 
     # O microfone fica aberto o tempo todo (antes ele era reaberto a cada frase e perdia o comeco da fala)

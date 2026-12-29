@@ -31,6 +31,7 @@ PADRAO = {
     "nome_usuario": "Beto",
     "cidade": "",
     "voz_offline": "reserva",
+    "musica_app": "youtube",
 }
 
 def ajuste_voz(config):

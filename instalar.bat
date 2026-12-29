@@ -15,7 +15,7 @@ if errorlevel 1 (
 echo.
 echo [2/4] Instalando bibliotecas...
 py -3.13 -m pip install --upgrade pip
-py -3.13 -m pip install SpeechRecognition pyttsx3 pyaudio edge-tts pygame PySide6 piper-tts
+py -3.13 -m pip install SpeechRecognition pyttsx3 pyaudio edge-tts pygame PySide6 piper-tts icalendar recurring-ical-events
 py -3.13 -c "import nucleo; nucleo.baixar_voz_offline()"
 if errorlevel 1 (
   echo [!] Erro ao instalar as bibliotecas. Tire um print desta janela e mande para o Claude.
