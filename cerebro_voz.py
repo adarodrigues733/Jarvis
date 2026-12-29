@@ -169,7 +169,7 @@ def cerebro():
 
     memoria = nucleo.Cerebro(
         ("Você é o Jarvis, assistente pessoal educado e espirituoso. "
-         "Chame o usuário de 'senhor'. Responda sempre em português do Brasil, "
+         "Chame o usuário de 'senhor'. Fale SOMENTE em português do Brasil, nunca em inglês, mesmo que a pergunta tenha palavras em inglês. "
          "em no máximo 3 frases curtas, sem emojis nem markdown, pois a resposta será falada. "
          "IMPORTANTE: você NÃO consegue tocar músicas, abrir programas, mandar mensagens nem "
          "mexer no computador por conta própria. Se pedirem algo assim, diga honestamente que "

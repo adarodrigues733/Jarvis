@@ -2,6 +2,7 @@
 # Usado pelo jarvis.py (versao terminal) e pelo jarvis_tela.pyw (versao com circulo).
 import os
 import json
+import re
 import time
 import datetime
 import urllib.error
@@ -111,13 +112,40 @@ INSTRUCOES_MEMORIA = (
     "para você guardar para sempre."
 )
 
+LEMBRETE_IDIOMA = "\n\n(Responda somente em português do Brasil, nunca em inglês.)"
+
+_PALAVRAS_EN = set("the you your is are and to of it what how can i'm i'll i've that this with for have "
+                   "do does help today here there would will sure sorry hello hi please let me my "
+                   "about be was were not don't it's".split())
+_PALAVRAS_PT = set("o a os as é de que você senhor não um uma para com em do da no na eu posso ajudar "
+                   "está isso como mais por se ao seu sua tem ser estou bem olá sim".split())
+
+def parece_ingles(texto):
+    """True se a resposta parece estar em ingles (o modelo pequeno as vezes troca de idioma)."""
+    palavras = re.findall(r"[a-zà-ú']+", texto.lower())
+    en = sum(p in _PALAVRAS_EN for p in palavras)
+    pt = sum(p in _PALAVRAS_PT for p in palavras)
+    return en >= 3 and en > pt * 2
+
+def _limpar_historico(historico):
+    """Tira do historico as trocas em que o Jarvis respondeu em ingles, para nao 'contaminar' as proximas."""
+    limpo = []
+    for m in historico:
+        if m["role"] == "assistant" and parece_ingles(m["content"]):
+            if limpo and limpo[-1]["role"] == "user":
+                limpo.pop()
+            continue
+        limpo.append(m)
+    return limpo
+
 class Cerebro:
     def __init__(self, personalidade, config):
         self.personalidade = personalidade + INSTRUCOES_MEMORIA
         self.config = config
-        self.historico = [m for m in _ler_json(ARQ_HISTORICO, [])
-                          if isinstance(m, dict) and m.get("role") in ("user", "assistant")
-                          and isinstance(m.get("content"), str)]
+        self.historico = _limpar_historico(
+            [m for m in _ler_json(ARQ_HISTORICO, [])
+             if isinstance(m, dict) and m.get("role") in ("user", "assistant")
+             and isinstance(m.get("content"), str)])
         self.fatos = [f for f in _ler_json(ARQ_FATOS, []) if isinstance(f, str)]
 
     # --- fatos permanentes
@@ -148,8 +176,13 @@ class Cerebro:
                  + ". Use isso se perguntarem data, dia ou hora; você não sabe nada que aconteceu depois do seu treinamento.")
         n = max(2, int(self.config.get("mensagens_lembradas", 20)))
         mensagens = ([{"role": "system", "content": self._sistema()}, {"role": "system", "content": agora}]
-                     + self.historico[-n:] + [{"role": "user", "content": pedido}])
+                     + self.historico[-n:] + [{"role": "user", "content": pedido + LEMBRETE_IDIOMA}])
         resposta = conversar_ollama(self.config["modelo"], mensagens)
+        if parece_ingles(resposta):          # respondeu em ingles: pede de novo, em portugues
+            mensagens += [{"role": "assistant", "content": resposta},
+                          {"role": "user", "content": "Você respondeu em inglês. Repita a mesma resposta "
+                                                      "traduzida para o português do Brasil, só a resposta."}]
+            resposta = conversar_ollama(self.config["modelo"], mensagens)
         self.historico += [{"role": "user", "content": pedido}, {"role": "assistant", "content": resposta}]
         self.historico = self.historico[-MAX_HISTORICO_NO_ARQUIVO:]
         _gravar_json(ARQ_HISTORICO, self.historico)
