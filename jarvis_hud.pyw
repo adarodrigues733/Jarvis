@@ -25,6 +25,7 @@ RAIO = 112                  # raio do anel externo
 PASTA = os.path.dirname(os.path.abspath(__file__))
 VISUAIS = ["rosto", "circulo", "imagem"]
 NOMES_VISUAL = {"rosto": "rosto", "circulo": "círculo", "imagem": "imagem"}
+VERSAO = "29/12 - imagem com expressões"
 NOMES_ESTADO = {
     "iniciando": "INICIANDO", "ouvindo": "OUVINDO", "entendendo": "ENTENDENDO",
     "pensando": "PENSANDO", "falando": "FALANDO", "pausado": "PAUSADO", "erro": "ATENÇÃO",
@@ -159,6 +160,8 @@ class Hud(QWidget):
                 self.proxima_enfase = self.t + 0.5
         if self.estado == "pensando":
             self.alvo_sobrancelha = 0.8
+        elif self.estado == "ouvindo" and nivel.get("mic", 0.0) > 0.25:   # ouvindo voce: fica atento
+            self.alvo_sobrancelha = 0.6
         self.sobrancelha += (self.alvo_sobrancelha - self.sobrancelha) * 0.12
         self.aceno *= 0.93
 
@@ -252,8 +255,11 @@ class Hud(QWidget):
             dx = 1.5 * math.sin(t * 0.9)
         elif self.estado == "pensando":
             angulo, dx, dy = 4.0 + 0.8 * math.sin(t * 1.5), 2.0, -1.0
-        else:
-            angulo, dx, dy = 0.6 * math.sin(t * 0.5), 0.0, 0.8 * math.sin(t * 1.3)
+        elif self.estado == "ouvindo":                    # ouvindo: atento, acompanha a sua voz
+            angulo = 1.5 * math.sin(t * 0.6) - 2.0 * e
+            dx, dy = 1.0 * math.sin(t * 0.4), 1.2 * math.sin(t * 1.3) + 3.0 * e
+        else:                                             # parado: respira e balanca devagar
+            angulo, dx, dy = 1.5 * math.sin(t * 0.5), 0.8 * math.sin(t * 0.35), 1.5 * math.sin(t * 1.3)
         p.save()
         p.translate(centro.x() + dx, centro.y() + dy)
         p.rotate(angulo)
@@ -638,8 +644,11 @@ class Hud(QWidget):
             acao = QAction(f"Mostrar {NOMES_VISUAL[v]}", menu)
             acao.triggered.connect(lambda _=False, v=v: self.trocar_visual(v))
             menu.addAction(acao)
+        versao = QAction(f"Versão: {VERSAO}", menu)
+        versao.setEnabled(False)
         fechar = QAction("Fechar o Jarvis", menu, triggered=self.fechar)
         menu.addSeparator()
+        menu.addAction(versao)
         menu.addAction(fechar)
         menu.exec(ev.globalPos())
 
