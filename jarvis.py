@@ -96,6 +96,9 @@ falar("Sistemas online. Olá, filho.")
 problema = nucleo.verificar_ollama(MODELO)
 if problema:
     falar(problema)
+else:                                  # carrega o modelo ja, para a primeira resposta nao demorar
+    import threading
+    threading.Thread(target=nucleo.aquecer_ollama, args=(MODELO,), daemon=True).start()
 while True:
     pedido = ouvir()
     if not pedido:

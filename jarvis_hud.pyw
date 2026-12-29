@@ -25,7 +25,7 @@ RAIO = 112                  # raio do anel externo
 PASTA = os.path.dirname(os.path.abspath(__file__))
 VISUAIS = ["rosto", "circulo", "imagem"]
 NOMES_VISUAL = {"rosto": "rosto", "circulo": "círculo", "imagem": "imagem"}
-VERSAO = "29/12 - correcao da voz"
+VERSAO = "29/12 - respostas mais rapidas"
 NOMES_ESTADO = {
     "iniciando": "INICIANDO", "ouvindo": "OUVINDO", "entendendo": "ENTENDENDO",
     "pensando": "PENSANDO", "falando": "FALANDO", "pausado": "PAUSADO", "erro": "ATENÇÃO",
@@ -101,8 +101,10 @@ class Hud(QWidget):
                     return
                 self.estado = nome
                 if texto and texto != self.legenda:
-                    self.legenda = texto if len(texto) < 220 else texto[:217] + "..."
-                    self.letras = 0.0
+                    novo = texto if len(texto) < 220 else texto[:217] + "..."
+                    if not novo.startswith(self.legenda):   # frase continuando: nao redigita do zero
+                        self.letras = 0.0
+                    self.legenda = novo
         except queue.Empty:
             pass
 

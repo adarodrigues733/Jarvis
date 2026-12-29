@@ -124,6 +124,14 @@ def iniciar():
             avisar("erro", f"Erro: {erro}")
     threading.Thread(target=rodar, daemon=True).start()
 
+def registrar(texto):
+    """Escreve so no jarvis_log.txt (sem mostrar na tela)."""
+    try:
+        with open(os.path.join(PASTA, "jarvis_log.txt"), "a", encoding="utf-8") as f:
+            f.write(f"{datetime.datetime.now():%H:%M:%S} [tempo] {texto}\n")
+    except Exception:
+        pass
+
 def avisar(estado, texto=None):
     eventos.put((estado, texto))
     if texto:
@@ -148,7 +156,7 @@ def cerebro():
 
     ouvido = sr.Recognizer()
     ouvido.dynamic_energy_threshold = True
-    ouvido.pause_threshold = 1.0          # segundos de silencio para entender que voce terminou
+    ouvido.pause_threshold = 0.8          # segundos de silencio para entender que voce terminou
     ouvido.non_speaking_duration = 0.5    # guarda um pouco de audio antes da fala (nao corta o "Jarvis")
     ouvido.phrase_threshold = 0.2         # aceita falas curtas, como so "Jarvis"
     mic_index = None
@@ -181,21 +189,88 @@ def cerebro():
         finally:
             nivel["falando"] = False
 
+    def avisar_voz_falhou(erro):
+        if not aviso_voz["dado"]:         # avisa uma vez por que caiu na voz robotica do Windows
+            aviso_voz["dado"] = True
+            avisar("erro", f"A voz natural falhou ({type(erro).__name__}: {erro}). Usando a voz do "
+                           "Windows. Rode o atualizar_jarvis.bat e confira a internet.")
+
+    def tocar_mp3(arquivo):
+        pygame.mixer.music.load(arquivo)
+        pygame.mixer.music.play()
+        while pygame.mixer.music.get_busy():
+            pygame.time.wait(30)
+        pygame.mixer.music.unload()
+
     def falar_de_verdade(texto):
         try:
             pygame.mixer.music.unload()
             nucleo.gerar_fala(texto, arquivo_audio, CONFIG)
-            pygame.mixer.music.load(arquivo_audio)
-            pygame.mixer.music.play()
-            while pygame.mixer.music.get_busy():
-                pygame.time.wait(50)
+            tocar_mp3(arquivo_audio)
         except Exception as erro:
-            if not aviso_voz["dado"]:     # avisa uma vez por que caiu na voz robotica do Windows
-                aviso_voz["dado"] = True
-                avisar("erro", f"A voz natural falhou ({type(erro).__name__}: {erro}). Usando a voz do "
-                               "Windows. Rode o atualizar_jarvis.bat e confira a internet.")
+            avisar_voz_falhou(erro)
             voz_reserva.say(texto)
             voz_reserva.runAndWait()
+
+    def responder_falando(pedido):
+        """Pensa e fala ao mesmo tempo: a primeira frase ja e falada enquanto a IA escreve o resto,
+        e a voz da proxima frase e preparada enquanto a atual toca."""
+        textos, audios, resultado = queue.Queue(), queue.Queue(), {}
+
+        def pensar():
+            try:
+                resultado["resposta"] = memoria.perguntar(pedido, falar_frase=textos.put)
+            except Exception as erro:
+                resultado["erro"] = erro
+            finally:
+                textos.put(None)
+
+        def preparar_voz():
+            numero = 0
+            while True:
+                texto = textos.get()
+                if texto is None:
+                    audios.put(None)
+                    return
+                numero += 1
+                arquivo = os.path.join(tempfile.gettempdir(), f"jarvis_frase_{numero}.mp3")
+                try:
+                    nucleo.gerar_fala(texto, arquivo, CONFIG)
+                    audios.put((texto, arquivo))
+                except Exception as erro:
+                    avisar_voz_falhou(erro)
+                    audios.put((texto, None))
+
+        threading.Thread(target=pensar, daemon=True).start()
+        threading.Thread(target=preparar_voz, daemon=True).start()
+        inicio, dito = datetime.datetime.now(), ""
+        try:
+            while True:
+                item = audios.get()
+                if item is None:
+                    break
+                texto, arquivo = item
+                if not dito:
+                    registrar(f"primeira fala em {(datetime.datetime.now() - inicio).total_seconds():.1f}s")
+                dito = (dito + " " + texto).strip()
+                avisar("falando", dito if len(dito) < 220 else "..." + dito[-215:])
+                nivel["falando"] = True
+                if arquivo:
+                    try:
+                        tocar_mp3(arquivo)
+                    finally:
+                        try:
+                            os.remove(arquivo)
+                        except OSError:
+                            pass
+                else:
+                    voz_reserva.say(texto)
+                    voz_reserva.runAndWait()
+        finally:
+            nivel["falando"] = False
+        registrar(f"resposta completa em {(datetime.datetime.now() - inicio).total_seconds():.1f}s")
+        if "erro" in resultado:
+            raise resultado["erro"]
 
     def tecla_midia(codigo, vezes=1):
         import ctypes
@@ -369,6 +444,8 @@ def cerebro():
     if problema:
         avisar("erro", problema)
         falar(problema)
+    else:
+        threading.Thread(target=nucleo.aquecer_ollama, args=(MODELO,), daemon=True).start()
     ultimo = "Pode falar, filho."
     aguardando_comando = False   # depois de "Jarvis" sozinho, a proxima frase nao precisa do nome
     falhas_microfone = 0
@@ -463,7 +540,7 @@ def cerebro():
             continue
         avisar("pensando", f"Você: {pedido}")
         try:
-            falar(memoria.perguntar(pedido))
+            responder_falando(pedido)
         except nucleo.CerebroIndisponivel as erro:
             avisar("erro", str(erro))
             falar(str(erro))

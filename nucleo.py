@@ -81,7 +81,14 @@ def gerar_fala(texto, arquivo, config):
     Se o servidor recusar o ajuste de tom/velocidade ("No audio was received"), tenta de novo
     sem os ajustes e, por fim, com a voz masculina padrao. Se tudo falhar, levanta o ultimo erro."""
     import asyncio
+    import inspect
     import edge_tts
+    if time.time() < ULTIMA_VOZ_OK.get("pausada_ate", 0):     # falhou agora ha pouco: nem tenta (economiza tempo)
+        raise RuntimeError("voz natural em pausa depois de falhar")
+    limites = {}
+    parametros = inspect.signature(edge_tts.Communicate.__init__).parameters
+    if "connect_timeout" in parametros:
+        limites = {"connect_timeout": 5, "receive_timeout": 20}
     voz = config.get("voz", "pt-BR-AntonioNeural")
     velocidade, tom = ajuste_voz(config)
     tentativas = [(voz, {"rate": velocidade, "pitch": tom}), (voz, {"rate": velocidade}), (voz, {}),
@@ -91,13 +98,16 @@ def gerar_fala(texto, arquivo, config):
     ultimo_erro = None
     for n, (nome, ajustes) in enumerate(tentativas):
         try:
-            asyncio.run(edge_tts.Communicate(texto, nome, **ajustes).save(arquivo))
+            asyncio.run(edge_tts.Communicate(texto, nome, **ajustes, **limites).save(arquivo))
             if os.path.getsize(arquivo) > 0:
                 if n > 0 and "chave" not in ULTIMA_VOZ_OK:
                     ULTIMA_VOZ_OK["chave"] = n
                 return
         except Exception as erro:
             ultimo_erro = erro
+            if "connect" in type(erro).__name__.lower() or isinstance(erro, (OSError, TimeoutError)):
+                break                            # sem internet: nao adianta tentar as outras
+    ULTIMA_VOZ_OK["pausada_ate"] = time.time() + 120   # tenta a voz natural de novo daqui a 2 minutos
     raise ultimo_erro or RuntimeError("a voz natural nao gerou audio")
 
 def escolher_voz_reserva(motor):
@@ -136,13 +146,16 @@ def verificar_ollama(modelo, tentativas=6):
         return _frase_modelo_ausente(modelo)
     return None
 
-def conversar_ollama(modelo, mensagens):
-    dados = json.dumps({"model": modelo, "messages": mensagens, "stream": False}).encode("utf-8")
+OPCOES_OLLAMA = {"num_predict": 180, "num_ctx": 4096}   # respostas curtas = mais rapidas
+MANTER_CARREGADO = "60m"     # o modelo fica na memoria; a primeira resposta nao demora para carregar
+
+def _pedido_ollama(modelo, mensagens, stream):
+    dados = json.dumps({"model": modelo, "messages": mensagens, "stream": stream,
+                        "keep_alive": MANTER_CARREGADO, "options": OPCOES_OLLAMA}).encode("utf-8")
     req = urllib.request.Request(OLLAMA + "/api/chat", data=dados,
                                  headers={"Content-Type": "application/json"})
     try:
-        with urllib.request.urlopen(req, timeout=180) as resp:
-            return json.loads(resp.read())["message"]["content"].strip()
+        return urllib.request.urlopen(req, timeout=180)
     except urllib.error.HTTPError as erro:
         if erro.code == 404:
             raise CerebroIndisponivel(_frase_modelo_ausente(modelo)) from erro
@@ -153,6 +166,49 @@ def conversar_ollama(modelo, mensagens):
         raise CerebroIndisponivel(_frase_ollama_fechado()) from erro
     except TimeoutError as erro:
         raise CerebroIndisponivel("Desculpe, filho, demorei demais para pensar. Tente de novo.") from erro
+
+def conversar_ollama(modelo, mensagens):
+    try:
+        with _pedido_ollama(modelo, mensagens, False) as resp:
+            return json.loads(resp.read())["message"]["content"].strip()
+    except TimeoutError as erro:
+        raise CerebroIndisponivel("Desculpe, filho, demorei demais para pensar. Tente de novo.") from erro
+
+def conversar_ollama_aos_poucos(modelo, mensagens):
+    """Devolve a resposta em pedacinhos, conforme a IA vai escrevendo."""
+    try:
+        with _pedido_ollama(modelo, mensagens, True) as resp:
+            for linha in resp:
+                if not linha.strip():
+                    continue
+                parte = json.loads(linha)
+                pedaco = parte.get("message", {}).get("content", "")
+                if pedaco:
+                    yield pedaco
+                if parte.get("done"):
+                    return
+    except TimeoutError as erro:
+        raise CerebroIndisponivel("Desculpe, filho, demorei demais para pensar. Tente de novo.") from erro
+
+def aquecer_ollama(modelo):
+    """Carrega o modelo na memoria logo ao ligar, para a primeira pergunta nao demorar."""
+    try:
+        dados = json.dumps({"model": modelo, "keep_alive": MANTER_CARREGADO}).encode("utf-8")
+        req = urllib.request.Request(OLLAMA + "/api/generate", data=dados,
+                                     headers={"Content-Type": "application/json"})
+        urllib.request.urlopen(req, timeout=300).read()
+    except Exception:
+        pass
+
+_FIM_DE_FRASE = re.compile(r"(.+?[.!?…:;])(\s+)", re.S)
+
+def separar_frases(texto):
+    """Separa as frases completas do texto. Devolve (frases_prontas, resto_incompleto)."""
+    frases, inicio = [], 0
+    for m in _FIM_DE_FRASE.finditer(texto):
+        frases.append(m.group(1).strip())
+        inicio = m.end()
+    return [f for f in frases if f], texto[inicio:]
 
 # ---------------------------------------------------------------- cerebro com memoria
 INSTRUCOES_MEMORIA = (
@@ -221,25 +277,60 @@ class Cerebro:
             texto += "\n\nFatos que o seu filho pediu para você lembrar:\n- " + "\n- ".join(self.fatos)
         return texto
 
-    def perguntar(self, pedido):
+    def _mensagens(self, pedido):
+        agora = ("Informação real do computador agora: " + data_por_extenso(True)
+                 + ". Use isso se perguntarem data, dia ou hora; você não sabe nada que aconteceu depois do seu treinamento.")
+        n = max(2, int(self.config.get("mensagens_lembradas", 20)))
+        return ([{"role": "system", "content": self._sistema()}, {"role": "system", "content": agora}]
+                + self.historico[-n:] + [{"role": "user", "content": pedido + LEMBRETE_IDIOMA}])
+
+    def _guardar(self, pedido, resposta):
+        self.historico += [{"role": "user", "content": pedido}, {"role": "assistant", "content": resposta}]
+        self.historico = self.historico[-MAX_HISTORICO_NO_ARQUIVO:]
+        _gravar_json(ARQ_HISTORICO, self.historico)
+
+    def _corrigir_ingles(self, mensagens, resposta):
+        mensagens = mensagens + [{"role": "assistant", "content": resposta},
+                                 {"role": "user", "content": "Você respondeu em inglês. Repita a mesma resposta "
+                                                             "traduzida para o português do Brasil, só a resposta."}]
+        return conversar_ollama(self.config["modelo"], mensagens)
+
+    def perguntar(self, pedido, falar_frase=None):
+        """Pergunta a IA. Com falar_frase, cada frase e entregue assim que fica pronta (resposta mais rapida)."""
         nome = _extrair_nome(pedido)
         if nome:
             self.fatos = [f for f in self.fatos if not f.startswith(("O nome do senhor é ", "O nome do meu filho é "))]
             self.lembrar(f"O nome do meu filho é {nome}")
-        agora = ("Informação real do computador agora: " + data_por_extenso(True)
-                 + ". Use isso se perguntarem data, dia ou hora; você não sabe nada que aconteceu depois do seu treinamento.")
-        n = max(2, int(self.config.get("mensagens_lembradas", 20)))
-        mensagens = ([{"role": "system", "content": self._sistema()}, {"role": "system", "content": agora}]
-                     + self.historico[-n:] + [{"role": "user", "content": pedido + LEMBRETE_IDIOMA}])
-        resposta = conversar_ollama(self.config["modelo"], mensagens)
-        if parece_ingles(resposta):          # respondeu em ingles: pede de novo, em portugues
-            mensagens += [{"role": "assistant", "content": resposta},
-                          {"role": "user", "content": "Você respondeu em inglês. Repita a mesma resposta "
-                                                      "traduzida para o português do Brasil, só a resposta."}]
-            resposta = conversar_ollama(self.config["modelo"], mensagens)
-        self.historico += [{"role": "user", "content": pedido}, {"role": "assistant", "content": resposta}]
-        self.historico = self.historico[-MAX_HISTORICO_NO_ARQUIVO:]
-        _gravar_json(ARQ_HISTORICO, self.historico)
+        mensagens = self._mensagens(pedido)
+        modelo = self.config["modelo"]
+
+        if falar_frase is None:
+            resposta = conversar_ollama(modelo, mensagens)
+            if parece_ingles(resposta):          # respondeu em ingles: pede de novo, em portugues
+                resposta = self._corrigir_ingles(mensagens, resposta)
+            self._guardar(pedido, resposta)
+            return resposta
+
+        completo, pendente, conferido = "", "", False
+        for pedaco in conversar_ollama_aos_poucos(modelo, mensagens):
+            completo += pedaco
+            pendente += pedaco
+            if not conferido:                    # espera umas palavras para ver se nao veio em ingles
+                if len(completo.split()) < 8:
+                    continue
+                conferido = True
+                if parece_ingles(completo):
+                    break
+            frases, pendente = separar_frases(pendente)
+            for frase in frases:
+                falar_frase(frase)
+        if parece_ingles(completo):
+            completo = self._corrigir_ingles(mensagens, completo)
+            pendente = completo
+        if pendente.strip():
+            falar_frase(pendente.strip())
+        resposta = completo.strip()
+        self._guardar(pedido, resposta)
         return resposta
 
 def _extrair_nome(pedido):
