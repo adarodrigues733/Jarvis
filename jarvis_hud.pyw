@@ -25,7 +25,7 @@ RAIO = 112                  # raio do anel externo
 PASTA = os.path.dirname(os.path.abspath(__file__))
 VISUAIS = ["interface", "imagem", "rosto", "circulo"]
 NOMES_VISUAL = {"interface": "interface", "rosto": "rosto", "circulo": "círculo", "imagem": "imagem (foto)"}
-VERSAO = "29/12 - cidade certa"
+VERSAO = "29/12 - voz offline natural"
 NOMES_ESTADO = {
     "iniciando": "INICIANDO", "ouvindo": "OUVINDO", "entendendo": "ENTENDENDO",
     "pensando": "PENSANDO", "falando": "FALANDO", "pausado": "PAUSADO", "erro": "ATENÇÃO",

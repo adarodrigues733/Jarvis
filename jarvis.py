@@ -47,8 +47,7 @@ def falar(texto):
     try:
         # Voz neural em portugues (gratis, precisa de internet)
         pygame.mixer.music.unload()
-        nucleo.gerar_fala(texto, ARQUIVO_AUDIO, CONFIG)
-        pygame.mixer.music.load(ARQUIVO_AUDIO)
+        pygame.mixer.music.load(nucleo.gerar_fala(texto, ARQUIVO_AUDIO, CONFIG))
         pygame.mixer.music.play()
         while pygame.mixer.music.get_busy():
             pygame.time.wait(50)

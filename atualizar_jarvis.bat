@@ -35,7 +35,9 @@ echo.
 
 rem 3. Atualiza a voz natural (versoes antigas do edge-tts param de funcionar)
 echo Atualizando a voz natural...
-py -3.13 -m pip install -U -q edge-tts pygame
+py -3.13 -m pip install -U -q edge-tts pygame piper-tts
+echo Conferindo a voz offline (so baixa na primeira vez, uns 60 MB)...
+py -3.13 -c "import nucleo; nucleo.baixar_voz_offline()"
 echo.
 
 rem 4. Liga o Jarvis de novo

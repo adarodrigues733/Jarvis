@@ -25,7 +25,7 @@ def tocar(voz, velocidade, tom):
     pygame.mixer.music.unload()
     sys.path.insert(0, PASTA)
     import nucleo
-    nucleo.gerar_fala(FRASE, arquivo, {"voz": voz, "voz_velocidade": velocidade, "voz_tom": tom})
+    nucleo.gerar_fala_online(FRASE, arquivo, {"voz": voz, "voz_velocidade": velocidade, "voz_tom": tom})
     pygame.mixer.music.load(arquivo)
     pygame.mixer.music.play()
     while pygame.mixer.music.get_busy():

@@ -195,7 +195,7 @@ def cerebro():
         if not aviso_voz["dado"]:         # avisa uma vez por que caiu na voz robotica do Windows
             aviso_voz["dado"] = True
             avisar("erro", f"A voz natural falhou ({type(erro).__name__}: {erro}). Usando a voz do "
-                           "Windows. Rode o atualizar_jarvis.bat e confira a internet.")
+                           "Windows. Rode o atualizar_jarvis.bat para instalar a voz offline.")
 
     def tocar_mp3(arquivo):
         pygame.mixer.music.load(arquivo)
@@ -207,8 +207,7 @@ def cerebro():
     def falar_de_verdade(texto):
         try:
             pygame.mixer.music.unload()
-            nucleo.gerar_fala(texto, arquivo_audio, CONFIG)
-            tocar_mp3(arquivo_audio)
+            tocar_mp3(nucleo.gerar_fala(texto, arquivo_audio, CONFIG))
         except Exception as erro:
             avisar_voz_falhou(erro)
             voz_reserva.say(texto)
@@ -237,8 +236,7 @@ def cerebro():
                 numero += 1
                 arquivo = os.path.join(tempfile.gettempdir(), f"jarvis_frase_{numero}.mp3")
                 try:
-                    nucleo.gerar_fala(texto, arquivo, CONFIG)
-                    audios.put((texto, arquivo))
+                    audios.put((texto, nucleo.gerar_fala(texto, arquivo, CONFIG)))
                 except Exception as erro:
                     avisar_voz_falhou(erro)
                     audios.put((texto, None))
@@ -458,6 +456,9 @@ def cerebro():
         falar(problema)
     else:
         threading.Thread(target=nucleo.aquecer_ollama, args=(MODELO,), daemon=True).start()
+
+    if not nucleo.voz_offline_pronta():    # baixa a voz offline (reserva natural) em segundo plano
+        threading.Thread(target=nucleo.baixar_voz_offline, kwargs={"mostrar": registrar}, daemon=True).start()
 
     def descobrir_local():                 # a IA passa a saber em que cidade voce esta
         memoria.contexto_extra = clima.contexto_local(CONFIG)

@@ -30,6 +30,7 @@ PADRAO = {
     "frase_inicio": "Jarvis iniciando.",
     "nome_usuario": "Beto",
     "cidade": "",
+    "voz_offline": "reserva",
 }
 
 def ajuste_voz(config):
@@ -104,7 +105,7 @@ def _gravar_json(caminho, dados):
 # ---------------------------------------------------------------- voz natural (edge-tts)
 ULTIMA_VOZ_OK = {}      # lembra qual tentativa funcionou, para nao repetir as que falham
 
-def gerar_fala(texto, arquivo, config):
+def gerar_fala_online(texto, arquivo, config):
     """Grava em 'arquivo' o mp3 da fala com a voz natural (edge-tts).
     Se o servidor recusar o ajuste de tom/velocidade ("No audio was received"), tenta de novo
     sem os ajustes e, por fim, com a voz masculina padrao. Se tudo falhar, levanta o ultimo erro."""
@@ -142,6 +143,81 @@ def _nome_simples(nome):
     import unicodedata
     nome = unicodedata.normalize("NFKD", nome.lower()).encode("ascii", "ignore").decode()
     return re.sub(r"[\s\-]+", "_", nome)
+
+# ---------------------------------------------------------------- voz natural offline (Piper)
+# Voz neural masculina que roda no proprio PC, sem internet e sem depender da Microsoft.
+# Entra quando a voz online falha (no lugar da voz robotica do Windows) ou sempre, se "voz_offline": "sempre".
+PASTA_VOZES = os.path.join(PASTA, "vozes")
+VOZ_OFFLINE = "pt_BR-faber-medium"
+URL_VOZES = "https://huggingface.co/rhasspy/piper-voices/resolve/main/pt/pt_BR/faber/medium/"
+_piper = {}
+
+def baixar_voz_offline(mostrar=print):
+    """Baixa o modelo da voz offline (uns 60 MB, so na primeira vez). Devolve True se ficou pronto."""
+    os.makedirs(PASTA_VOZES, exist_ok=True)
+    for extensao in (".onnx.json", ".onnx"):
+        destino = os.path.join(PASTA_VOZES, VOZ_OFFLINE + extensao)
+        if os.path.isfile(destino) and os.path.getsize(destino) > 0:
+            continue
+        mostrar(f"Baixando a voz offline ({VOZ_OFFLINE}{extensao})...")
+        temporario = destino + ".baixando"
+        try:
+            req = urllib.request.Request(URL_VOZES + VOZ_OFFLINE + extensao, headers={"User-Agent": "Jarvis"})
+            with urllib.request.urlopen(req, timeout=60) as resp, open(temporario, "wb") as f:
+                while True:
+                    bloco = resp.read(1 << 16)
+                    if not bloco:
+                        break
+                    f.write(bloco)
+            os.replace(temporario, destino)
+        except Exception as erro:
+            mostrar(f"Nao consegui baixar a voz offline: {erro}")
+            try:
+                os.remove(temporario)
+            except OSError:
+                pass
+            return False
+    return True
+
+def voz_offline_pronta():
+    return os.path.isfile(os.path.join(PASTA_VOZES, VOZ_OFFLINE + ".onnx"))
+
+def gerar_fala_offline(texto, arquivo_wav, config):
+    import wave
+    if "voz" not in _piper:
+        try:
+            from piper_tts import PiperVoice, SynthesisConfig
+        except ImportError:
+            from piper import PiperVoice, SynthesisConfig
+        modelo = os.path.join(PASTA_VOZES, VOZ_OFFLINE + ".onnx")
+        if not os.path.isfile(modelo):
+            raise RuntimeError("voz offline ainda nao baixada (rode o atualizar_jarvis.bat)")
+        _piper["voz"] = PiperVoice.load(modelo)
+        _piper["config"] = SynthesisConfig
+    velocidade = ajuste_voz(config)[0]                     # "-8%" -> fala 8% mais devagar
+    lenta = 1.0 - int(velocidade.rstrip("%")) / 100.0
+    ajuste = _piper["config"](length_scale=max(0.7, min(1.5, lenta)))
+    with wave.open(arquivo_wav, "wb") as wf:
+        _piper["voz"].synthesize_wav(texto, wf, syn_config=ajuste)
+    return arquivo_wav
+
+def gerar_fala(texto, arquivo, config):
+    """Gera a fala e devolve o caminho do audio (mp3 da voz online ou wav da voz offline).
+    Ordem: voz online (Microsoft) -> voz offline (Piper). Se as duas falharem, levanta o erro."""
+    modo = str(config.get("voz_offline", "reserva")).lower()
+    wav = os.path.splitext(arquivo)[0] + ".wav"
+    if modo == "sempre":
+        return gerar_fala_offline(texto, wav, config)
+    try:
+        gerar_fala_online(texto, arquivo, config)
+        return arquivo
+    except Exception as erro_online:
+        if modo in ("nao", "não", "desligado"):
+            raise
+        try:
+            return gerar_fala_offline(texto, wav, config)
+        except Exception as erro_offline:
+            raise RuntimeError(f"voz online: {erro_online} | voz offline: {erro_offline}") from erro_online
 
 def achar_musica_inicio(config):
     """A musica do usuario ou, se nao houver, o som de abertura proprio. Aceita variacoes do nome
@@ -239,8 +315,7 @@ def tocar_abertura(config, falar_reserva=None, avisar=None):
         if frase:
             try:                                 # prepara a voz antes, para entrar na hora certa
                 mp3 = os.path.join(tempfile.gettempdir(), "jarvis_abertura.mp3")
-                gerar_fala(frase, mp3, config)
-                voz = pygame.mixer.Sound(mp3)
+                voz = pygame.mixer.Sound(gerar_fala(frase, mp3, config))
             except Exception:
                 voz = None
     except Exception:

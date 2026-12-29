@@ -34,10 +34,10 @@ def main():
     config = nucleo.carregar_config()
     mostrar(f"Voz no config: {config.get('voz')}  velocidade {config.get('voz_velocidade')}  tom {config.get('voz_tom')}")
     mostrar()
-    mostrar("Testando a voz natural (precisa de internet)...")
+    mostrar("Testando a voz online (Microsoft, precisa de internet)...")
     arquivo = os.path.join(tempfile.gettempdir(), "jarvis_diagnostico.mp3")
     try:
-        nucleo.gerar_fala(f"Olá, {nucleo.NOME}. Esta é a minha voz natural.", arquivo, config)
+        nucleo.gerar_fala_online(f"Olá, {nucleo.NOME}. Esta é a minha voz natural.", arquivo, config)
         mostrar(f"OK: a voz natural funcionou ({os.path.getsize(arquivo)} bytes). Tocando agora...")
         import pygame
         pygame.mixer.init()
@@ -48,6 +48,24 @@ def main():
     except Exception as erro:
         mostrar(f"FALHOU: {type(erro).__name__}: {erro}")
         mostrar(traceback.format_exc())
+
+    mostrar()
+    mostrar("Testando a voz offline (natural, sem internet)...")
+    try:
+        if not nucleo.voz_offline_pronta():
+            nucleo.baixar_voz_offline(mostrar)
+        wav = nucleo.gerar_fala_offline("Olá, " + nucleo.NOME + ". Esta é a minha voz offline.",
+                                        os.path.join(tempfile.gettempdir(), "jarvis_diag_offline.wav"), config)
+        mostrar("OK: a voz offline funcionou. Tocando agora...")
+        import pygame
+        pygame.mixer.init()
+        pygame.mixer.music.load(wav)
+        pygame.mixer.music.play()
+        while pygame.mixer.music.get_busy():
+            pygame.time.wait(100)
+        pygame.mixer.music.unload()
+    except Exception as erro:
+        mostrar(f"FALHOU: {type(erro).__name__}: {erro}")
 
     mostrar()
     mostrar("Musica de abertura:")
