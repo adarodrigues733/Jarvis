@@ -74,17 +74,31 @@ def _gravar_json(caminho, dados):
     os.replace(temporario, caminho)   # grava de uma vez, sem corromper se o PC desligar no meio
 
 # ---------------------------------------------------------------- voz natural (edge-tts)
+ULTIMA_VOZ_OK = {}      # lembra qual tentativa funcionou, para nao repetir as que falham
+
 def gerar_fala(texto, arquivo, config):
-    """Grava em 'arquivo' o mp3 da fala com a voz natural. Se a versao do edge-tts for antiga e nao
-    aceitar o ajuste de tom, tenta de novo sem ele. Se tudo falhar, levanta o erro."""
+    """Grava em 'arquivo' o mp3 da fala com a voz natural (edge-tts).
+    Se o servidor recusar o ajuste de tom/velocidade ("No audio was received"), tenta de novo
+    sem os ajustes e, por fim, com a voz masculina padrao. Se tudo falhar, levanta o ultimo erro."""
     import asyncio
     import edge_tts
     voz = config.get("voz", "pt-BR-AntonioNeural")
     velocidade, tom = ajuste_voz(config)
-    try:
-        asyncio.run(edge_tts.Communicate(texto, voz, rate=velocidade, pitch=tom).save(arquivo))
-    except TypeError:                      # edge-tts antigo: sem 'pitch'
-        asyncio.run(edge_tts.Communicate(texto, voz, rate=velocidade).save(arquivo))
+    tentativas = [(voz, {"rate": velocidade, "pitch": tom}), (voz, {"rate": velocidade}), (voz, {}),
+                  ("pt-BR-AntonioNeural", {})]
+    if ULTIMA_VOZ_OK.get("chave") in range(len(tentativas)):
+        tentativas.insert(0, tentativas[ULTIMA_VOZ_OK["chave"]])
+    ultimo_erro = None
+    for n, (nome, ajustes) in enumerate(tentativas):
+        try:
+            asyncio.run(edge_tts.Communicate(texto, nome, **ajustes).save(arquivo))
+            if os.path.getsize(arquivo) > 0:
+                if n > 0 and "chave" not in ULTIMA_VOZ_OK:
+                    ULTIMA_VOZ_OK["chave"] = n
+                return
+        except Exception as erro:
+            ultimo_erro = erro
+    raise ultimo_erro or RuntimeError("a voz natural nao gerou audio")
 
 def escolher_voz_reserva(motor):
     """Voz do Windows (sem internet): prefere voz masculina em portugues, se existir."""
