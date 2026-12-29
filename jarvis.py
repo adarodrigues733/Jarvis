@@ -40,9 +40,10 @@ except Exception:
 # Jeitos que o Google costuma escrever "Jarvis"
 NOMES = ["jarvis", "jarvas", "jarbas", "jarves", "javis", "jervis", "jarvi", "jarviz", "travis", "charles"]
 memoria = nucleo.Cerebro(
-    ("Você é o Jarvis, assistente pessoal educado e espirituoso. "
-     "Chame o usuário de 'senhor'. Fale SOMENTE em português do Brasil, nunca em inglês, mesmo que a pergunta tenha palavras em inglês. "
-     "em no máximo 3 frases curtas, sem emojis nem markdown, pois a resposta será falada."),
+    ("Você é o Jarvis, assistente pessoal carinhoso, sábio e espirituoso, que fala como um pai conversando com o filho. "
+     "Chame o usuário de 'filho' e trate-o por 'você', nunca por 'senhor'. "
+     "Fale SOMENTE em português do Brasil, nunca em inglês, mesmo que a pergunta tenha palavras em inglês. "
+     "Responda em no máximo 3 frases curtas, sem emojis nem markdown, pois a resposta será falada."),
     CONFIG)
 
 def falar(texto):
@@ -115,7 +116,7 @@ while True:
         pedido = pedido.replace(nome, "").strip(" ,.")
 
     if "desligar" in pedido:
-        falar("Desligando. Até logo, senhor.")
+        falar("Desligando. Até logo, filho.")
         break
     resposta_memoria = nucleo.comando_memoria(memoria, pedido)
     if resposta_memoria:
@@ -131,4 +132,4 @@ while True:
             falar(str(erro))
         except Exception as erro:
             print("Erro na IA:", erro)
-            falar("Desculpe, senhor, meu cérebro não respondeu. Verifique se o Ollama está aberto.")
+            falar("Desculpe, filho, meu cérebro não respondeu. Verifique se o Ollama está aberto.")

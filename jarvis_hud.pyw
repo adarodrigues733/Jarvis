@@ -25,7 +25,7 @@ RAIO = 112                  # raio do anel externo
 PASTA = os.path.dirname(os.path.abspath(__file__))
 VISUAIS = ["rosto", "circulo", "imagem"]
 NOMES_VISUAL = {"rosto": "rosto", "circulo": "círculo", "imagem": "imagem"}
-VERSAO = "29/12 - voz mais velha"
+VERSAO = "29/12 - me chama de filho"
 NOMES_ESTADO = {
     "iniciando": "INICIANDO", "ouvindo": "OUVINDO", "entendendo": "ENTENDENDO",
     "pensando": "PENSANDO", "falando": "FALANDO", "pausado": "PAUSADO", "erro": "ATENÇÃO",
@@ -663,7 +663,7 @@ class Hud(QWidget):
     def alternar_pausa(self):
         if pausado.is_set():
             pausado.clear()
-            avisar("ouvindo", "Voltei, senhor.")
+            avisar("ouvindo", "Voltei, filho.")
         else:
             pausado.set()
             avisar("pausado", "Pausado (clique duplo para voltar)")

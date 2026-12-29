@@ -169,9 +169,10 @@ def cerebro():
         ouvido.energy_threshold = float(calibracao["limite"])
 
     memoria = nucleo.Cerebro(
-        ("Você é o Jarvis, assistente pessoal educado e espirituoso. "
-         "Chame o usuário de 'senhor'. Fale SOMENTE em português do Brasil, nunca em inglês, mesmo que a pergunta tenha palavras em inglês. "
-         "em no máximo 3 frases curtas, sem emojis nem markdown, pois a resposta será falada. "
+        ("Você é o Jarvis, assistente pessoal carinhoso, sábio e espirituoso, que fala como um pai conversando com o filho. "
+         "Chame o usuário de 'filho' e trate-o por 'você', nunca por 'senhor'. "
+         "Fale SOMENTE em português do Brasil, nunca em inglês, mesmo que a pergunta tenha palavras em inglês. "
+         "Responda em no máximo 3 frases curtas, sem emojis nem markdown, pois a resposta será falada. "
          "IMPORTANTE: você NÃO consegue tocar músicas, abrir programas, mandar mensagens nem "
          "mexer no computador por conta própria. Se pedirem algo assim, diga honestamente que "
          "ainda não sabe fazer isso, nunca finja que fez."),
@@ -264,21 +265,21 @@ def cerebro():
         if "spotify" in pedido:
             import urllib.parse
             abrir_link("spotify:search:" + urllib.parse.quote(busca))
-            return f"Abri {busca} no Spotify, senhor. É só clicar no play."
+            return f"Abri {busca} no Spotify, filho. É só clicar no play."
         tocar_no_youtube(busca)
-        return f"Tocando {busca} no YouTube, senhor."
+        return f"Tocando {busca} no YouTube, filho."
         return False
 
     def comando_local(pedido):
         if any(p in pedido for p in ["que dia", "qual dia", "que data", "qual a data", "qual é a data", "dia é hoje",
                                      "dia da semana", "data de hoje", "que mês", "qual mês", "que ano", "qual ano"]):
-            falar("Hoje é " + data_por_extenso() + ", senhor.")
+            falar("Hoje é " + data_por_extenso() + ", filho.")
             return True
         try:
             resposta = comando_musica(pedido)
         except Exception as erro:
             avisar("erro", f"Erro ao tocar: {erro}")
-            falar("Desculpe, senhor, não consegui tocar isso.")
+            falar("Desculpe, filho, não consegui tocar isso.")
             return True
         if resposta is not False:
             if resposta:
@@ -369,7 +370,7 @@ def cerebro():
     if problema:
         avisar("erro", problema)
         falar(problema)
-    ultimo = "Pode falar, senhor."
+    ultimo = "Pode falar, filho."
     aguardando_comando = False   # depois de "Jarvis" sozinho, a proxima frase nao precisa do nome
     falhas_microfone = 0
     while not fechando.is_set():
@@ -379,7 +380,7 @@ def cerebro():
                 fechando.wait(0.3)
             continue
 
-        avisar("ouvindo", "Pode falar, senhor." if aguardando_comando else ultimo)
+        avisar("ouvindo", "Pode falar, filho." if aguardando_comando else ultimo)
         descartar_audio_velho()
         try:
             audio = ouvido.listen(fonte, timeout=6, phrase_time_limit=15)
@@ -427,24 +428,24 @@ def cerebro():
                 continue
             pedido = pedido.replace(nome, "", 1).strip(" ,.!?")
             if not pedido:
-                falar("Sim, senhor?")
+                falar("Sim, filho?")
                 aguardando_comando = True
                 continue
         aguardando_comando = False
 
-        ultimo = "Pode falar, senhor."
+        ultimo = "Pode falar, filho."
         pc = any(p in pedido for p in ["pc", "computador", "máquina", "notebook", "windows"])
         if pc and any(p in pedido for p in ["reinicia", "reiniciar", "reinicie"]):
             subprocess.run("shutdown /r /t 30", shell=True)
-            falar("Reiniciando o computador em 30 segundos, senhor. Diga Jarvis, cancelar, se mudar de ideia.")
+            falar("Reiniciando o computador em 30 segundos, filho. Diga Jarvis, cancelar, se mudar de ideia.")
             continue
         if pc and any(p in pedido for p in ["desliga", "desligar", "desligue"]):
             subprocess.run("shutdown /s /t 30", shell=True)
-            falar("Desligando o computador em 30 segundos, senhor. Diga Jarvis, cancelar, se mudar de ideia.")
+            falar("Desligando o computador em 30 segundos, filho. Diga Jarvis, cancelar, se mudar de ideia.")
             continue
         if "cancela" in pedido or "cancelar" in pedido:
             subprocess.run("shutdown /a", shell=True)
-            falar("Cancelado, senhor. O computador continua ligado.")
+            falar("Cancelado, filho. O computador continua ligado.")
             continue
         if pc and any(p in pedido for p in ["bloquear", "bloqueia", "bloqueie", "trancar", "tranca"]):
             falar("Bloqueando o computador.")
@@ -452,7 +453,7 @@ def cerebro():
             continue
         if pedido in ["desligar", "desliga", "se desliga", "se desligue", "desligar jarvis", "desliga jarvis"] \
                 or "pode ir dormir" in pedido or "fechar jarvis" in pedido or "se desligar" in pedido:
-            falar("Desligando. Até logo, senhor.")
+            falar("Desligando. Até logo, filho.")
             avisar("fechar")
             return
         resposta_memoria = nucleo.comando_memoria(memoria, pedido)
@@ -469,5 +470,5 @@ def cerebro():
             falar(str(erro))
         except Exception as erro:
             avisar("erro", f"Erro na IA: {erro}")
-            falar("Desculpe, senhor, meu cérebro não respondeu. Verifique se o Ollama está aberto.")
+            falar("Desculpe, filho, meu cérebro não respondeu. Verifique se o Ollama está aberto.")
 

@@ -78,10 +78,10 @@ class CerebroIndisponivel(Exception):
     """Erro com uma frase pronta para o Jarvis falar."""
 
 def _frase_ollama_fechado():
-    return "Senhor, o Ollama não está aberto. Abra o programa Ollama para eu conseguir pensar."
+    return "Filho, o Ollama não está aberto. Abra o programa Ollama para eu conseguir pensar."
 
 def _frase_modelo_ausente(modelo):
-    return f"Senhor, o modelo {modelo} não está baixado. Rode o instalar ponto bat para baixá-lo."
+    return f"Filho, o modelo {modelo} não está baixado. Rode o instalar ponto bat para baixá-lo."
 
 def verificar_ollama(modelo, tentativas=6):
     """Devolve None se esta tudo certo, ou uma frase explicando o problema."""
@@ -109,18 +109,18 @@ def conversar_ollama(modelo, mensagens):
     except urllib.error.HTTPError as erro:
         if erro.code == 404:
             raise CerebroIndisponivel(_frase_modelo_ausente(modelo)) from erro
-        raise CerebroIndisponivel("Desculpe, senhor, o Ollama teve um problema ao responder.") from erro
+        raise CerebroIndisponivel("Desculpe, filho, o Ollama teve um problema ao responder.") from erro
     except urllib.error.URLError as erro:
         if isinstance(erro.reason, TimeoutError):
-            raise CerebroIndisponivel("Desculpe, senhor, demorei demais para pensar. Tente de novo.") from erro
+            raise CerebroIndisponivel("Desculpe, filho, demorei demais para pensar. Tente de novo.") from erro
         raise CerebroIndisponivel(_frase_ollama_fechado()) from erro
     except TimeoutError as erro:
-        raise CerebroIndisponivel("Desculpe, senhor, demorei demais para pensar. Tente de novo.") from erro
+        raise CerebroIndisponivel("Desculpe, filho, demorei demais para pensar. Tente de novo.") from erro
 
 # ---------------------------------------------------------------- cerebro com memoria
 INSTRUCOES_MEMORIA = (
-    " Você tem memória: lembra das conversas anteriores e dos fatos sobre o senhor listados abaixo. "
-    "Se o senhor contar algo importante sobre si, você pode sugerir que ele diga 'Jarvis, lembre que...' "
+    " Você tem memória: lembra das conversas anteriores e dos fatos sobre o seu filho (o usuário) listados abaixo. "
+    "Se ele contar algo importante sobre si, você pode sugerir que ele diga 'Jarvis, lembre que...' "
     "para você guardar para sempre."
 )
 
@@ -129,7 +129,7 @@ LEMBRETE_IDIOMA = "\n\n(Responda somente em português do Brasil, nunca em ingl�
 _PALAVRAS_EN = set("the you your is are and to of it what how can i'm i'll i've that this with for have "
                    "do does help today here there would will sure sorry hello hi please let me my "
                    "about be was were not don't it's".split())
-_PALAVRAS_PT = set("o a os as é de que você senhor não um uma para com em do da no na eu posso ajudar "
+_PALAVRAS_PT = set("o a os as é de que você senhor filho não um uma para com em do da no na eu posso ajudar "
                    "está isso como mais por se ao seu sua tem ser estou bem olá sim".split())
 
 def parece_ingles(texto):
@@ -158,7 +158,12 @@ class Cerebro:
             [m for m in _ler_json(ARQ_HISTORICO, [])
              if isinstance(m, dict) and m.get("role") in ("user", "assistant")
              and isinstance(m.get("content"), str)])
-        self.fatos = [f for f in _ler_json(ARQ_FATOS, []) if isinstance(f, str)]
+        self.fatos = [f.replace("O nome do senhor é ", "O nome do meu filho é ")
+                      for f in _ler_json(ARQ_FATOS, []) if isinstance(f, str)]
+        for m in self.historico:             # conversas antigas: troca "senhor" por "filho" para ele nao imitar
+            if m["role"] == "assistant":
+                m["content"] = re.sub(r"\b[Ss]enhor\b", lambda x: "Filho" if x.group()[0] == "S" else "filho",
+                                      m["content"])
 
     # --- fatos permanentes
     def lembrar(self, fato):
@@ -176,14 +181,14 @@ class Cerebro:
     def _sistema(self):
         texto = self.personalidade
         if self.fatos:
-            texto += "\n\nFatos que o senhor pediu para você lembrar:\n- " + "\n- ".join(self.fatos)
+            texto += "\n\nFatos que o seu filho pediu para você lembrar:\n- " + "\n- ".join(self.fatos)
         return texto
 
     def perguntar(self, pedido):
         nome = _extrair_nome(pedido)
         if nome:
-            self.fatos = [f for f in self.fatos if not f.startswith("O nome do senhor é ")]
-            self.lembrar(f"O nome do senhor é {nome}")
+            self.fatos = [f for f in self.fatos if not f.startswith(("O nome do senhor é ", "O nome do meu filho é "))]
+            self.lembrar(f"O nome do meu filho é {nome}")
         agora = ("Informação real do computador agora: " + data_por_extenso(True)
                  + ". Use isso se perguntarem data, dia ou hora; você não sabe nada que aconteceu depois do seu treinamento.")
         n = max(2, int(self.config.get("mensagens_lembradas", 20)))
@@ -219,14 +224,14 @@ def comando_memoria(cerebro, pedido):
             fato = pedido.split(gatilho, 1)[1]
             if fato.strip(" ,."):
                 cerebro.lembrar(fato)
-                return "Anotado, senhor. Não vou esquecer."
+                return "Anotado, filho. Não vou esquecer."
     if any(p in pedido for p in ["esqueça tudo", "esquece tudo", "apague sua memória", "apaga sua memória",
                                  "apagar sua memória", "apaga a memória", "apague a memória"]):
         cerebro.esquecer_tudo()
-        return "Memória apagada, senhor. Começamos do zero."
+        return "Memória apagada, filho. Começamos do zero."
     if any(p in pedido for p in ["o que você sabe sobre mim", "o que você lembra sobre mim",
                                  "o que você lembra de mim", "o que você sabe de mim"]):
         if not cerebro.fatos:
-            return "Ainda não guardei nenhum fato sobre o senhor. Diga, Jarvis, lembre que, e o que quiser."
-        return "O senhor me pediu para lembrar disto: " + "; ".join(cerebro.fatos) + "."
+            return "Ainda não guardei nenhum fato sobre você, filho. Diga, Jarvis, lembre que, e o que quiser."
+        return "Você me pediu para lembrar disto, filho: " + "; ".join(cerebro.fatos) + "."
     return None

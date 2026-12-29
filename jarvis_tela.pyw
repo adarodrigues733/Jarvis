@@ -81,7 +81,7 @@ def arrastar(e):
 def alternar_pausa(e=None):
     if pausado.is_set():
         pausado.clear()
-        avisar("ouvindo", "Voltei, senhor.")
+        avisar("ouvindo", "Voltei, filho.")
     else:
         pausado.set()
         avisar("pausado", "Pausado (clique duplo para voltar)")
