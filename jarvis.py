@@ -92,6 +92,7 @@ def comando_local(pedido):
         return True
     return False
 
+nucleo.tocar_abertura(CONFIG)        # musica de abertura (musica_inicio.mp3 ou o som original)
 falar("Sistemas online. Olá, filho.")
 problema = nucleo.verificar_ollama(MODELO)
 if problema:

@@ -24,6 +24,8 @@ PADRAO = {
     "visual": "rosto",
     "voz_velocidade": "-8%",
     "voz_tom": "-8Hz",
+    "musica_inicio": "musica_inicio.mp3",
+    "musica_inicio_segundos": 20,
 }
 
 def ajuste_voz(config):
@@ -109,6 +111,43 @@ def gerar_fala(texto, arquivo, config):
                 break                            # sem internet: nao adianta tentar as outras
     ULTIMA_VOZ_OK["pausada_ate"] = time.time() + 120   # tenta a voz natural de novo daqui a 2 minutos
     raise ultimo_erro or RuntimeError("a voz natural nao gerou audio")
+
+def achar_musica_inicio(config):
+    """A musica do usuario (musica_inicio.mp3, .wav ou .ogg na pasta) ou, se nao houver, o som original."""
+    nome = str(config.get("musica_inicio") or "").strip()
+    if nome.lower() in ("nao", "não", "desligado", "false"):
+        return None
+    if nome:
+        caminho = nome if os.path.isabs(nome) else os.path.join(PASTA, nome)
+        base = os.path.splitext(caminho)[0]
+        for possivel in [caminho] + [base + ext for ext in (".mp3", ".wav", ".ogg")]:
+            if os.path.isfile(possivel):
+                return possivel
+    padrao = os.path.join(PASTA, "som_inicio.wav")
+    return padrao if os.path.isfile(padrao) else None
+
+def tocar_abertura(config):
+    """Toca a musica de abertura ao ligar (no maximo 'musica_inicio_segundos', com fade no final)."""
+    arquivo = achar_musica_inicio(config)
+    if not arquivo:
+        return
+    try:
+        import pygame
+        if not pygame.mixer.get_init():
+            pygame.mixer.init()
+        limite = max(1.0, float(config.get("musica_inicio_segundos", 20)))
+        pygame.mixer.music.load(arquivo)
+        pygame.mixer.music.play()
+        inicio = time.time()
+        while pygame.mixer.music.get_busy():
+            if time.time() - inicio > limite:
+                pygame.mixer.music.fadeout(1500)
+                pygame.time.wait(1600)
+                break
+            pygame.time.wait(50)
+        pygame.mixer.music.unload()
+    except Exception:
+        pass                       # sem musica nao impede o Jarvis de ligar
 
 def escolher_voz_reserva(motor):
     """Voz do Windows (sem internet): prefere voz masculina em portugues, se existir."""

@@ -439,6 +439,8 @@ def cerebro():
         avisar("erro", f"Não consegui abrir o microfone: {erro}")
         return
 
+    avisar("iniciando", "Iniciando sistemas...")
+    nucleo.tocar_abertura(CONFIG)        # musica de abertura (musica_inicio.mp3 ou o som original)
     falar("Sistemas online. Olá, filho.")
     problema = nucleo.verificar_ollama(MODELO)
     if problema:

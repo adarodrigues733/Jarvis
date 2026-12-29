@@ -23,9 +23,9 @@ LARG, ALT = 320, 380        # tamanho da janela
 CX, CY = LARG / 2, 140      # centro do circulo
 RAIO = 112                  # raio do anel externo
 PASTA = os.path.dirname(os.path.abspath(__file__))
-VISUAIS = ["rosto", "circulo", "imagem"]
-NOMES_VISUAL = {"rosto": "rosto", "circulo": "círculo", "imagem": "imagem"}
-VERSAO = "29/12 - respostas mais rapidas"
+VISUAIS = ["interface", "imagem", "rosto", "circulo"]
+NOMES_VISUAL = {"interface": "interface", "rosto": "rosto", "circulo": "círculo", "imagem": "imagem (foto)"}
+VERSAO = "29/12 - interface nova + abertura"
 NOMES_ESTADO = {
     "iniciando": "INICIANDO", "ouvindo": "OUVINDO", "entendendo": "ENTENDENDO",
     "pensando": "PENSANDO", "falando": "FALANDO", "pausado": "PAUSADO", "erro": "ATENÇÃO",
@@ -179,7 +179,9 @@ class Hud(QWidget):
         centro = QPointF(CX, CY)
         e = self.energia
 
-        if self.visual == "rosto":
+        if self.visual == "interface":
+            self.desenhar_interface(p, cor, centro, e)
+        elif self.visual == "rosto":
             self.desenhar_rosto(p, cor, e)
         elif self.visual == "imagem" and self.imagem is not None:
             self.desenhar_imagem(p, cor, centro, e)
@@ -540,6 +542,143 @@ class Hud(QWidget):
                 p.setBrush(com_alfa(cor, 220))
                 p.drawEllipse(pt, 3, 3)
         p.resetTransform()
+
+    def neon_arco(self, p, cor, raio, inicio, tamanho, largura, alfa=230):
+        """Arco com brilho neon: traco largo e fraco por baixo, fino e forte por cima."""
+        caixa = QRectF(-raio, -raio, 2 * raio, 2 * raio)
+        p.setPen(QPen(com_alfa(cor, alfa * 0.22), largura + 5, Qt.SolidLine, Qt.FlatCap))
+        p.drawArc(caixa, int(inicio * 16), int(tamanho * 16))
+        p.setPen(QPen(com_alfa(cor, alfa), largura, Qt.SolidLine, Qt.FlatCap))
+        p.drawArc(caixa, int(inicio * 16), int(tamanho * 16))
+
+    def desenhar_interface(self, p, cor, centro, e):
+        """Painel holografico: varios aneis segmentados girando em velocidades diferentes,
+        linhas de circuito com nos, hexagonos flutuando e um nucleo que pulsa com a voz."""
+        t, a = self.t, self.angulo
+        R = RAIO + 10
+        claro = misturar(cor, QColor(255, 255, 255), 0.35)
+
+        # cabecalho
+        p.setFont(self.fonte_estado)
+        p.setPen(com_alfa(cor, 210))
+        p.drawText(QRectF(0, 2, LARG, 12), Qt.AlignCenter, "J.A.R.V.I.S.  ·  INTERFACE PESSOAL")
+
+        # fundo: brilho e disco escuro
+        aura = QRadialGradient(centro, R + 14)
+        aura.setColorAt(0.6, com_alfa(cor, 40 + 70 * e))
+        aura.setColorAt(1.0, com_alfa(cor, 0))
+        p.setPen(Qt.NoPen)
+        p.setBrush(aura)
+        p.drawEllipse(centro, R + 14, R + 14)
+        disco = QRadialGradient(centro, R)
+        disco.setColorAt(0.0, QColor(10, 28, 44, 235))
+        disco.setColorAt(1.0, QColor(4, 12, 22, 235))
+        p.setBrush(disco)
+        p.drawEllipse(centro, R, R)
+
+        # hexagonos em volta
+        p.setBrush(Qt.NoBrush)
+        for i, (ang, dist, tam) in enumerate([(-62, 1.06, 9), (-118, 1.0, 7), (205, 1.04, 8), (160, 1.08, 6),
+                                              (25, 1.05, 7), (-15, 1.1, 5)]):
+            brilho = 60 + 50 * (0.5 + 0.5 * math.sin(t * 1.3 + i))
+            hx = centro.x() + math.cos(math.radians(ang)) * R * dist
+            hy = centro.y() + math.sin(math.radians(ang)) * R * dist
+            hexa = QPainterPath()
+            for k in range(7):
+                ak = math.radians(60 * k + 30)
+                ponto = QPointF(hx + math.cos(ak) * tam, hy + math.sin(ak) * tam)
+                hexa.moveTo(ponto) if k == 0 else hexa.lineTo(ponto)
+            p.setPen(QPen(com_alfa(cor, brilho), 1.3))
+            p.drawPath(hexa)
+
+        p.save()
+        p.translate(centro)
+        p.setBrush(Qt.NoBrush)
+
+        # linhas de circuito saindo do centro, com dobras e nos
+        for i, ang in enumerate([-80, -20, 35, 100, 150, 215, 260]):
+            r1, r2 = R * 0.3, R * (0.98 if i % 2 else 0.86)
+            rad = math.radians(ang)
+            dobra = math.radians(ang + (8 if i % 3 else -8))
+            p1 = QPointF(math.cos(rad) * r1, math.sin(rad) * r1)
+            p2 = QPointF(math.cos(rad) * r2 * 0.7, math.sin(rad) * r2 * 0.7)
+            p3 = QPointF(math.cos(dobra) * r2, math.sin(dobra) * r2)
+            p.setPen(QPen(com_alfa(cor, 110), 1.2))
+            p.drawPolyline([p1, p2, p3])
+            pulso = (t * 0.6 + i * 0.37) % 1.0                 # luz correndo pela linha
+            luz = p1 + (p2 - p1) * pulso
+            p.setPen(Qt.NoPen)
+            p.setBrush(com_alfa(claro, 200))
+            p.drawEllipse(luz, 1.6, 1.6)
+            p.setBrush(com_alfa(cor, 230))
+            p.drawEllipse(p3, 2.4, 2.4)
+            p.setBrush(Qt.NoBrush)
+
+        # anel externo: fino + segmentos grossos
+        p.setPen(QPen(com_alfa(cor, 150), 1))
+        p.drawEllipse(QPointF(0, 0), R - 2, R - 2)
+        for k, (ini, tam) in enumerate([(10, 70), (115, 40), (190, 95), (305, 35)]):
+            self.neon_arco(p, cor, R - 7, ini + a * 0.3, tam, 3.5, 200 + 40 * e)
+
+        # marcas finas (como regua)
+        p.save()
+        p.rotate(-a * 0.15)
+        for i in range(120):
+            longa = i % 10 == 0
+            p.setPen(QPen(com_alfa(cor, 170 if longa else 70), 1.4 if longa else 0.8))
+            p.drawLine(QPointF(0, -(R - 13)), QPointF(0, -(R - (20 if longa else 16))))
+            p.rotate(3)
+        p.restore()
+
+        # aneis do meio: segmentos girando em sentidos opostos
+        aneis = [  # raio, largura, segmentos (inicio, tamanho), velocidade
+            (R * 0.80, 6, [(0, 50), (70, 25), (120, 80), (230, 60), (305, 30)], -0.5),
+            (R * 0.71, 2, [(20, 120), (170, 40), (240, 90)], 0.9),
+            (R * 0.62, 4, [(0, 30), (45, 30), (90, 30), (135, 30), (180, 30), (225, 30), (270, 30), (315, 30)], -1.3),
+            (R * 0.50, 7, [(30, 100), (160, 50), (250, 80)], 0.4),
+        ]
+        for raio, largura, segmentos, vel in aneis:
+            for ini, tam in segmentos:
+                self.neon_arco(p, cor, raio, ini + a * vel, tam, largura, 150 + 100 * e)
+
+        # anel pontilhado
+        p.save()
+        p.rotate(a * 0.7)
+        p.setPen(Qt.NoPen)
+        p.setBrush(com_alfa(claro, 170))
+        for i in range(48):
+            p.drawEllipse(QPointF(0, -R * 0.56), 1.1, 1.1)
+            p.rotate(7.5)
+        p.restore()
+
+        # barras de voz em volta do nucleo
+        p.save()
+        for i in range(40):
+            onda = abs(math.sin(t * 6 + i * 0.7) * math.sin(t * 2.3 + i * 0.3))
+            altura = 2 + 14 * e * onda
+            p.setPen(QPen(com_alfa(cor, 120 + 120 * e), 1.6, Qt.SolidLine, Qt.RoundCap))
+            p.drawLine(QPointF(0, -R * 0.38), QPointF(0, -R * 0.38 - altura))
+            p.rotate(9)
+        p.restore()
+
+        # nucleo
+        p.setPen(QPen(com_alfa(cor, 160), 1))
+        p.drawEllipse(QPointF(0, 0), R * 0.34, R * 0.34)
+        nucleo_r = R * (0.2 + 0.04 * e + 0.01 * math.sin(t * 3))
+        brilho = QRadialGradient(QPointF(0, 0), nucleo_r * 1.8)
+        brilho.setColorAt(0.0, com_alfa(claro, 160 + 90 * e))
+        brilho.setColorAt(0.4, com_alfa(cor, 90 + 80 * e))
+        brilho.setColorAt(1.0, com_alfa(cor, 0))
+        p.setPen(Qt.NoPen)
+        p.setBrush(brilho)
+        p.drawEllipse(QPointF(0, 0), nucleo_r * 1.8, nucleo_r * 1.8)
+        p.setBrush(Qt.NoBrush)
+        for k, fator in enumerate([1.0, 0.72, 0.48]):
+            self.neon_arco(p, claro, nucleo_r * fator, a * (2 - k) * (1 if k % 2 else -1), 300, 2, 230)
+        p.setPen(Qt.NoPen)
+        p.setBrush(QColor(235, 252, 255))
+        p.drawEllipse(QPointF(0, 0), 3 + 3 * e, 3 + 3 * e)
+        p.restore()
 
     def desenhar_circulo(self, p, cor, centro, e):
         # brilho externo (aura)
