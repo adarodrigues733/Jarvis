@@ -23,6 +23,7 @@ PASTA = os.path.dirname(os.path.abspath(__file__))
 CONFIG = nucleo.carregar_config()    # mude o modelo, a voz etc. no arquivo config.json
 MODELO = CONFIG["modelo"]
 VOZ = CONFIG["voz"]
+VELOCIDADE, TOM = nucleo.ajuste_voz(CONFIG)   # voz mais lenta e grave: config.json
 PRECISA_CHAMAR_JARVIS = CONFIG["precisa_chamar_jarvis"]   # False = responde tudo o que ouvir
 NOMES = ["jarvis", "jarvas", "jarbas", "jarves", "javis", "jervis", "jarvi", "jarviz", "travis", "charles",
          "jarvys", "jarviss", "jarbis", "djarvis", "jarvic", "jarvik", "jarvês", "garvis",
@@ -187,7 +188,7 @@ def cerebro():
     def falar_de_verdade(texto):
         try:
             pygame.mixer.music.unload()
-            asyncio.run(edge_tts.Communicate(texto, VOZ, rate="+5%").save(arquivo_audio))
+            asyncio.run(edge_tts.Communicate(texto, VOZ, rate=VELOCIDADE, pitch=TOM).save(arquivo_audio))
             pygame.mixer.music.load(arquivo_audio)
             pygame.mixer.music.play()
             while pygame.mixer.music.get_busy():
@@ -363,7 +364,7 @@ def cerebro():
         avisar("erro", f"Não consegui abrir o microfone: {erro}")
         return
 
-    falar("Sistemas online. Olá, Beto.")
+    falar("Sistemas online. Olá, filho.")
     problema = nucleo.verificar_ollama(MODELO)
     if problema:
         avisar("erro", problema)

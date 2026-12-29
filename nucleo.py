@@ -22,7 +22,19 @@ PADRAO = {
     "precisa_chamar_jarvis": True,
     "mensagens_lembradas": 20,
     "visual": "rosto",
+    "voz_velocidade": "-10%",
+    "voz_tom": "-12Hz",
 }
+
+def ajuste_voz(config):
+    """Velocidade e tom da voz (edge-tts). Valores negativos deixam a voz mais lenta e grave (mais velha)."""
+    velocidade = str(config.get("voz_velocidade", "-10%")).replace(" ", "")
+    tom = str(config.get("voz_tom", "-12Hz")).replace(" ", "")
+    if not re.fullmatch(r"[+-]\d{1,3}%", velocidade):
+        velocidade = "-10%"
+    if not re.fullmatch(r"[+-]\d{1,3}Hz", tom):
+        tom = "-12Hz"
+    return velocidade, tom
 
 # ---------------------------------------------------------------- configuracao
 def carregar_config():

@@ -13,6 +13,7 @@ import nucleo
 CONFIG = nucleo.carregar_config()   # mude o modelo, a voz etc. no arquivo config.json
 MODELO = CONFIG["modelo"]
 VOZ = CONFIG["voz"]
+VELOCIDADE, TOM = nucleo.ajuste_voz(CONFIG)   # voz mais lenta e grave: config.json
 
 pygame.mixer.init()
 ARQUIVO_AUDIO = os.path.join(tempfile.gettempdir(), "jarvis_fala.mp3")
@@ -49,7 +50,7 @@ def falar(texto):
     try:
         # Voz neural em portugues (gratis, precisa de internet)
         pygame.mixer.music.unload()
-        asyncio.run(edge_tts.Communicate(texto, VOZ, rate="+5%").save(ARQUIVO_AUDIO))
+        asyncio.run(edge_tts.Communicate(texto, VOZ, rate=VELOCIDADE, pitch=TOM).save(ARQUIVO_AUDIO))
         pygame.mixer.music.load(ARQUIVO_AUDIO)
         pygame.mixer.music.play()
         while pygame.mixer.music.get_busy():
@@ -96,7 +97,7 @@ def comando_local(pedido):
         return True
     return False
 
-falar("Sistemas online. Olá, Beto.")
+falar("Sistemas online. Olá, filho.")
 problema = nucleo.verificar_ollama(MODELO)
 if problema:
     falar(problema)
