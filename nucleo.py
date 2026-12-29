@@ -26,6 +26,7 @@ PADRAO = {
     "voz_tom": "-8Hz",
     "musica_inicio": "musica_inicio.mp3",
     "musica_inicio_segundos": 20,
+    "frase_inicio": "Jarvis iniciando.",
 }
 
 def ajuste_voz(config):
@@ -126,26 +127,59 @@ def achar_musica_inicio(config):
     padrao = os.path.join(PASTA, "som_inicio.wav")
     return padrao if os.path.isfile(padrao) else None
 
-def tocar_abertura(config):
-    """Toca a musica de abertura ao ligar (no maximo 'musica_inicio_segundos', com fade no final)."""
+def tocar_abertura(config, falar_reserva=None):
+    """Toca a musica de abertura ao ligar e, por cima dela (com a musica mais baixa), fala a
+    frase de abertura ("Jarvis iniciando."). A musica toca no maximo 'musica_inicio_segundos'."""
+    import tempfile
     arquivo = achar_musica_inicio(config)
-    if not arquivo:
-        return
+    frase = str(config.get("frase_inicio", "Jarvis iniciando.") or "").strip()
     try:
         import pygame
         if not pygame.mixer.get_init():
             pygame.mixer.init()
+    except Exception:
+        return
+    voz = None
+    if frase:
+        try:                                     # prepara a voz antes, para entrar na hora certa
+            mp3 = os.path.join(tempfile.gettempdir(), "jarvis_abertura.mp3")
+            gerar_fala(frase, mp3, config)
+            voz = pygame.mixer.Sound(mp3)
+        except Exception:
+            voz = None
+    if not arquivo:
+        if voz is not None:
+            voz.play()
+            pygame.time.wait(int(voz.get_length() * 1000) + 100)
+        elif frase and falar_reserva:
+            falar_reserva(frase)
+        return
+    try:
         limite = max(1.0, float(config.get("musica_inicio_segundos", 20)))
         pygame.mixer.music.load(arquivo)
+        pygame.mixer.music.set_volume(1.0)
         pygame.mixer.music.play()
-        inicio = time.time()
+        inicio, falou = time.time(), False
         while pygame.mixer.music.get_busy():
-            if time.time() - inicio > limite:
+            decorrido = time.time() - inicio
+            if not falou and decorrido > 1.5:     # a frase entra depois da introducao
+                falou = True
+                if voz is not None:
+                    pygame.mixer.music.set_volume(0.3)
+                    voz.play()
+                    pygame.time.wait(int(voz.get_length() * 1000) + 150)
+                    pygame.mixer.music.set_volume(1.0)
+                    continue
+            if decorrido > limite:
                 pygame.mixer.music.fadeout(1500)
                 pygame.time.wait(1600)
                 break
             pygame.time.wait(50)
         pygame.mixer.music.unload()
+        pygame.mixer.music.set_volume(1.0)
+        if not falou or voz is None:              # sem voz natural: fala depois da musica
+            if frase and falar_reserva:
+                falar_reserva(frase)
     except Exception:
         pass                       # sem musica nao impede o Jarvis de ligar
 
