@@ -1,7 +1,9 @@
 # Jarvis - tela nova (HUD) feita com PySide6: brilho neon, bordas lisas e transparencia de verdade.
 # - Arraste com o botao esquerdo para mudar de lugar
 # - Clique duplo: pausa / volta a ouvir
-# - Botao direito: menu (pausar, trocar entre rosto e circulo, fechar)
+# - Botao direito: menu (pausar, trocar entre rosto, circulo e imagem, fechar)
+# - Modo "imagem": coloque a sua foto/imagem preferida como avatar.png na pasta do Jarvis
+#   (ou indique outro arquivo em "imagem" no config.json) e ela aparece como holograma.
 # A versao antiga (Tkinter) continua no jarvis_tela.pyw, caso precise.
 import os
 import sys
@@ -12,7 +14,7 @@ import datetime
 
 from PySide6.QtCore import Qt, QTimer, QPointF, QRectF
 from PySide6.QtGui import (QColor, QPainter, QPen, QBrush, QFont, QRadialGradient,
-                           QPainterPath, QFontMetrics, QGuiApplication, QAction)
+                           QPainterPath, QFontMetrics, QGuiApplication, QAction, QPixmap)
 from PySide6.QtWidgets import QApplication, QWidget, QMenu
 
 from cerebro_voz import CONFIG, CORES, eventos, pausado, fechando, avisar, iniciar, nivel
@@ -20,6 +22,9 @@ from cerebro_voz import CONFIG, CORES, eventos, pausado, fechando, avisar, inici
 LARG, ALT = 320, 380        # tamanho da janela
 CX, CY = LARG / 2, 140      # centro do circulo
 RAIO = 112                  # raio do anel externo
+PASTA = os.path.dirname(os.path.abspath(__file__))
+VISUAIS = ["rosto", "circulo", "imagem"]
+NOMES_VISUAL = {"rosto": "rosto", "circulo": "círculo", "imagem": "imagem"}
 NOMES_ESTADO = {
     "iniciando": "INICIANDO", "ouvindo": "OUVINDO", "entendendo": "ENTENDENDO",
     "pensando": "PENSANDO", "falando": "FALANDO", "pausado": "PAUSADO", "erro": "ATENÇÃO",
@@ -57,7 +62,13 @@ class Hud(QWidget):
         self.letras = 0.0                  # efeito de digitacao
         self.arraste = None
         self.ondas = [random.uniform(0, math.tau) for _ in range(6)]
-        self.visual = CONFIG.get("visual", "rosto")   # "rosto" ou "circulo" (config.json)
+        self.visual = CONFIG.get("visual", "rosto")   # "rosto", "circulo" ou "imagem" (config.json)
+        self.imagem = self.carregar_imagem()
+        if self.visual == "imagem" and self.imagem is None:
+            self.visual = "rosto"
+            self.legenda = "Imagem não encontrada: salve sua imagem como avatar.png (ou .jpg) na pasta do Jarvis."
+        if self.visual not in VISUAIS:
+            self.visual = "rosto"
         self.olho_aberto = 1.0             # 1 = aberto, 0 = fechado (piscar)
         self.proxima_piscada = 2.0
         self.olhar = QPointF(0, 0)         # para onde as pupilas olham
@@ -137,6 +148,8 @@ class Hud(QWidget):
 
         if self.visual == "rosto":
             self.desenhar_rosto(p, cor, e)
+        elif self.visual == "imagem" and self.imagem is not None:
+            self.desenhar_imagem(p, cor, centro, e)
         else:
             self.desenhar_circulo(p, cor, centro, e)
 
@@ -162,6 +175,86 @@ class Hud(QWidget):
             p.setPen(QColor(230, 247, 255))
             p.drawText(caixa.adjusted(8, 8, -8, -8), Qt.TextWordWrap | Qt.AlignHCenter | Qt.AlignTop, visivel)
         p.end()
+
+    def carregar_imagem(self):
+        """Le a imagem do usuario (config.json "imagem", padrao avatar.png) ja recortada em quadrado."""
+        nome = CONFIG.get("imagem") or "avatar.png"
+        caminho = nome if os.path.isabs(nome) else os.path.join(PASTA, nome)
+        if not os.path.isfile(caminho):                    # aceita avatar.jpg / .jpeg / .webp tambem
+            base = os.path.splitext(caminho)[0]
+            achados = [base + ext for ext in (".png", ".jpg", ".jpeg", ".webp", ".bmp") if os.path.isfile(base + ext)]
+            if not achados:
+                return None
+            caminho = achados[0]
+        foto = QPixmap(caminho)
+        if foto.isNull():
+            return None
+        lado = int((RAIO - 16) * 2)
+        foto = foto.scaled(lado, lado, Qt.KeepAspectRatioByExpanding, Qt.SmoothTransformation)
+        x = (foto.width() - lado) // 2
+        y = max(0, int((foto.height() - lado) * 0.2))      # prioriza a parte de cima (rosto)
+        return foto.copy(x, y, lado, lado)
+
+    def desenhar_imagem(self, p, cor, centro, e):
+        """Imagem do usuario dentro do circulo, com brilho, linhas de holograma e pulso de voz."""
+        t = self.t
+        r = RAIO - 16
+        falha = self.estado == "erro" and int(t * 6) % 7 == 0
+        desvio = random.uniform(-4, 4) if falha else 0.0
+
+        # brilho externo que pulsa com a voz
+        brilho = QRadialGradient(centro, RAIO + 30)
+        brilho.setColorAt(0.55, com_alfa(cor, 70 + 120 * e))
+        brilho.setColorAt(1.0, com_alfa(cor, 0))
+        p.setPen(Qt.NoPen)
+        p.setBrush(brilho)
+        p.drawEllipse(centro, RAIO + 30, RAIO + 30)
+
+        # a imagem, recortada em circulo
+        p.save()
+        recorte = QPainterPath()
+        recorte.addEllipse(centro, r, r)
+        p.setClipPath(recorte)
+        p.fillPath(recorte, QColor(4, 10, 18))
+        p.setOpacity(0.78 + 0.2 * e)
+        lado = self.imagem.width()
+        p.drawPixmap(QPointF(centro.x() - lado / 2 + desvio, centro.y() - lado / 2), self.imagem)
+        p.setOpacity(1.0)
+        # tom holografico da cor do estado
+        p.setCompositionMode(QPainter.CompositionMode_Screen)
+        tom = QRadialGradient(centro, r)
+        tom.setColorAt(0.0, com_alfa(cor, 10))
+        tom.setColorAt(1.0, com_alfa(cor, 85))
+        p.fillPath(recorte, tom)
+        p.setCompositionMode(QPainter.CompositionMode_SourceOver)
+        # linhas de varredura e uma faixa de luz que desce
+        p.setPen(QPen(QColor(0, 0, 0, 40), 1))
+        y = centro.y() - r
+        while y < centro.y() + r:
+            p.drawLine(QPointF(centro.x() - r, y), QPointF(centro.x() + r, y))
+            y += 3
+        faixa_y = centro.y() - r + ((t * 45) % (2 * r + 40)) - 20
+        faixa = QRadialGradient(QPointF(centro.x(), faixa_y), r)
+        faixa.setColorAt(0.0, com_alfa(cor, 70))
+        faixa.setColorAt(0.12, com_alfa(cor, 0))
+        p.fillRect(QRectF(centro.x() - r, faixa_y - 14, 2 * r, 28), faixa)
+        p.restore()
+
+        # anel em volta, com marcas girando
+        p.setBrush(Qt.NoBrush)
+        p.setPen(QPen(com_alfa(cor, 200), 2.2))
+        p.drawEllipse(centro, r + 2, r + 2)
+        p.setPen(QPen(com_alfa(cor, 150), 3, Qt.SolidLine, Qt.RoundCap))
+        caixa = QRectF(centro.x() - RAIO, centro.y() - RAIO, 2 * RAIO, 2 * RAIO)
+        for i in range(3):
+            p.drawArc(caixa, int((self.angulo + i * 120) * 16), int(70 * 16))
+        p.setPen(QPen(com_alfa(cor, 90), 1.2))
+        for i in range(48):
+            a = math.radians(i * 7.5 - self.angulo * 0.5)
+            dentro = RAIO + 6
+            fora = RAIO + (12 if i % 4 == 0 else 9) + 10 * e * abs(math.sin(t * 5 + i))
+            p.drawLine(QPointF(centro.x() + math.cos(a) * dentro, centro.y() + math.sin(a) * dentro),
+                       QPointF(centro.x() + math.cos(a) * fora, centro.y() + math.sin(a) * fora))
 
     def desenhar_rosto(self, p, cor, e):
         """Rosto holografico: pisca, olha ao redor, mexe a boca ao falar."""
@@ -415,17 +508,25 @@ class Hud(QWidget):
                            "QMenu::item{padding:6px 18px;border-radius:4px}"
                            "QMenu::item:selected{background:#123049}")
         pausar = QAction("Pausar / continuar", menu, triggered=self.alternar_pausa)
-        outro = "círculo" if self.visual == "rosto" else "rosto"
-        trocar = QAction(f"Mostrar {outro}", menu, triggered=self.trocar_visual)
-        fechar = QAction("Fechar o Jarvis", menu, triggered=self.fechar)
         menu.addAction(pausar)
-        menu.addAction(trocar)
+        for v in VISUAIS:
+            if v == self.visual:
+                continue
+            acao = QAction(f"Mostrar {NOMES_VISUAL[v]}", menu)
+            acao.triggered.connect(lambda _=False, v=v: self.trocar_visual(v))
+            menu.addAction(acao)
+        fechar = QAction("Fechar o Jarvis", menu, triggered=self.fechar)
         menu.addSeparator()
         menu.addAction(fechar)
         menu.exec(ev.globalPos())
 
-    def trocar_visual(self):
-        self.visual = "circulo" if self.visual == "rosto" else "rosto"
+    def trocar_visual(self, visual):
+        if visual == "imagem":
+            self.imagem = self.carregar_imagem()       # relê: o usuario pode ter trocado o arquivo
+            if self.imagem is None:
+                avisar(self.estado, "Salve sua imagem como avatar.png na pasta do Jarvis e tente de novo.")
+                return
+        self.visual = visual
 
     def alternar_pausa(self):
         if pausado.is_set():
