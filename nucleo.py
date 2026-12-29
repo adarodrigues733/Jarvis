@@ -10,6 +10,7 @@ import urllib.request
 
 PASTA = os.path.dirname(os.path.abspath(__file__))
 ARQ_CONFIG = os.path.join(PASTA, "config.json")
+ARQ_CONFIG_PESSOAL = os.path.join(PASTA, "config_pessoal.json")   # suas escolhas: a atualizacao nao apaga
 PASTA_MEMORIA = os.path.join(PASTA, "memoria")
 ARQ_HISTORICO = os.path.join(PASTA_MEMORIA, "historico.json")
 ARQ_FATOS = os.path.join(PASTA_MEMORIA, "fatos.json")
@@ -51,7 +52,27 @@ def carregar_config():
         pass
     except Exception as erro:
         print("(config.json com erro, usando a configuracao padrao:", erro, ")")
+    try:                                   # o que o Jarvis guardou para voce (cidade, voz...) vale por cima
+        with open(ARQ_CONFIG_PESSOAL, encoding="utf-8-sig") as f:
+            config.update({k: v for k, v in json.load(f).items() if not k.startswith("_")})
+    except FileNotFoundError:
+        pass
+    except Exception as erro:
+        print("(config_pessoal.json com erro, ignorando:", erro, ")")
     return config
+
+def salvar_config_pessoal(**valores):
+    """Guarda escolhas do usuario em config_pessoal.json (fora do GitHub; a atualizacao nao apaga)."""
+    try:
+        with open(ARQ_CONFIG_PESSOAL, encoding="utf-8-sig") as f:
+            atual = json.load(f)
+    except Exception:
+        atual = {}
+    atual.update(valores)
+    temporario = ARQ_CONFIG_PESSOAL + ".tmp"
+    with open(temporario, "w", encoding="utf-8") as f:
+        json.dump(atual, f, ensure_ascii=False, indent=2)
+    os.replace(temporario, ARQ_CONFIG_PESSOAL)
 
 # ---------------------------------------------------------------- data
 DIAS = ["segunda-feira", "terça-feira", "quarta-feira", "quinta-feira", "sexta-feira", "sábado", "domingo"]

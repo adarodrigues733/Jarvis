@@ -1,6 +1,5 @@
 # Ouve vozes masculinas (portugues do Brasil e multilingues) com jeito de pessoa mais velha e salva a escolhida no config.json.
 import os
-import json
 import asyncio
 import tempfile
 import sys
@@ -34,11 +33,8 @@ def tocar(voz, velocidade, tom):
 
 
 def salvar(voz, velocidade, tom):
-    with open(ARQ_CONFIG, encoding="utf-8-sig") as f:
-        config = json.load(f)
-    config.update({"voz": voz, "voz_velocidade": velocidade, "voz_tom": tom})
-    with open(ARQ_CONFIG, "w", encoding="utf-8") as f:
-        json.dump(config, f, ensure_ascii=False, indent=2)
+    # guarda em config_pessoal.json, que a atualizacao do Jarvis nao apaga
+    nucleo.salvar_config_pessoal(voz=voz, voz_velocidade=velocidade, voz_tom=tom)
 
 
 def main():

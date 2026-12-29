@@ -1,8 +1,13 @@
-# Localizacao e tempo (clima) para o Jarvis. Gratis e sem chave:
-# - localizacao aproximada pela internet (IP) ou pela cidade escrita em "cidade" no config.json
-# - temperatura e previsao do Open-Meteo (open-meteo.com)
+# Localizacao e tempo (clima) para o Jarvis. Gratis e sem chave. A localizacao vem, nesta ordem:
+# 1. da cidade que voce disse ("Jarvis, eu moro em Braga") ou escreveu em "cidade";
+# 2. da localizacao do Windows (Wi-Fi/GPS, precisa estar ligada nas configuracoes de privacidade);
+# 3. da sua internet (IP), que e so aproximada.
+# Temperatura e previsao: Open-Meteo (open-meteo.com).
+import os
+import re
 import json
 import time
+import subprocess
 import urllib.parse
 import urllib.request
 
@@ -37,12 +42,22 @@ def _guardado(chave, validade, buscar):
 
 
 def _por_cidade(cidade):
-    url = ("https://geocoding-api.open-meteo.com/v1/search?count=1&language=pt&format=json&name="
-           + urllib.parse.quote(cidade))
-    achado = (_baixar_json(url).get("results") or [None])[0]
-    if not achado:
+    """Acha a cidade pelo nome. Aceita dicas depois de virgula: 'Entroncamento, Santarém, Portugal'."""
+    partes = [p.strip() for p in re.split(r"[,/-]", cidade) if p.strip()]
+    nome, dicas = partes[0], [p.lower() for p in partes[1:]]
+    if not dicas and "ip" in _cache:          # sem dica: prefere o pais da sua internet
+        dicas = [str(_cache["ip"][1].get("pais", "")).lower()]
+    url = ("https://geocoding-api.open-meteo.com/v1/search?count=10&language=pt&format=json&name="
+           + urllib.parse.quote(nome))
+    resultados = _baixar_json(url).get("results") or []
+    if not resultados:
         raise RuntimeError(f"não achei a cidade {cidade}")
-    return {"cidade": achado.get("name", cidade), "regiao": achado.get("admin1", ""),
+
+    def pontos(r):
+        textos = " ".join(str(r.get(k, "")) for k in ("country", "admin1", "admin2", "country_code")).lower()
+        return sum(d in textos for d in dicas) + (0.5 if r.get("name", "").lower() == nome.lower() else 0)
+    achado = max(resultados, key=pontos)
+    return {"cidade": achado.get("name", nome), "regiao": achado.get("admin1", ""),
             "pais": achado.get("country", ""), "lat": achado["latitude"], "lon": achado["longitude"],
             "aproximada": False}
 
@@ -68,11 +83,82 @@ def _por_internet():
     raise RuntimeError("não consegui descobrir a localização (" + "; ".join(erros) + ")")
 
 
+_SCRIPT_WINDOWS = r"""
+Add-Type -AssemblyName System.Device
+$w = New-Object System.Device.Location.GeoCoordinateWatcher
+$w.Start()
+$t = 0
+while (($w.Status -ne 'Ready') -and ($w.Permission -ne 'Denied') -and ($t -lt 80)) { Start-Sleep -Milliseconds 100; $t++ }
+$c = $w.Position.Location
+if ($c.IsUnknown) { 'sem' } else { [string]::Format([Globalization.CultureInfo]::InvariantCulture, '{0} {1}', $c.Latitude, $c.Longitude) }
+"""
+
+
+def _pelo_windows():
+    """Localizacao do proprio Windows (bem mais precisa que a da internet)."""
+    if os.name != "nt":
+        raise RuntimeError("so no Windows")
+    saida = subprocess.run(["powershell", "-NoProfile", "-Command", _SCRIPT_WINDOWS], capture_output=True,
+                           text=True, timeout=15, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)).stdout
+    numeros = re.findall(r"-?\d+\.\d+", saida)
+    if len(numeros) < 2:
+        raise RuntimeError("localização do Windows desligada ou sem permissão")
+    lat, lon = float(numeros[0]), float(numeros[1])
+    dados = _baixar_json("https://nominatim.openstreetmap.org/reverse?format=json&zoom=10&accept-language=pt"
+                         f"&lat={lat:.5f}&lon={lon:.5f}")
+    end = dados.get("address", {})
+    cidade = (end.get("city") or end.get("town") or end.get("village") or end.get("municipality")
+              or end.get("county") or "")
+    return {"cidade": cidade, "regiao": end.get("state", ""), "pais": end.get("country", ""),
+            "lat": lat, "lon": lon, "aproximada": False}
+
+
 def localizar(config):
     cidade = str(config.get("cidade") or "").strip()
     if cidade:
         return _guardado("cidade:" + cidade.lower(), 24 * 3600, lambda: _por_cidade(cidade))
+    if config.get("usar_localizacao_windows", True):
+        try:
+            return _guardado("windows", 30 * 60, _pelo_windows)
+        except Exception:
+            pass
     return _guardado("ip", 30 * 60, _por_internet)
+
+
+GATILHOS_MORO = ["eu moro em ", "moro em ", "minha cidade é ", "minha cidade e ", "eu vivo em ", "vivo em ",
+                 "eu estou na cidade de ", "estou na cidade de "]
+
+
+def guardar_cidade(pedido, config):
+    """'Jarvis, eu moro em Braga': guarda a cidade (config_pessoal.json). Devolve a frase ou None."""
+    for gatilho in GATILHOS_MORO:
+        if gatilho in pedido:
+            cidade = pedido.split(gatilho, 1)[1].strip(" .,!?")
+            cidade = re.split(r"\s+(?:e|,)\s+(?:qual|como|vai|quantos)\b", cidade)[0].strip(" .,!?")
+            if not cidade or len(cidade.split()) > 5:
+                return None
+            nome = config.get("nome_usuario", "")
+            try:
+                _guardado("ip", 30 * 60, _por_internet)      # so para saber o pais e escolher a cidade certa
+            except Exception:
+                pass
+            try:
+                local = _por_cidade(cidade)
+            except Exception:
+                return f"Desculpe, {nome}, não encontrei a cidade {cidade}. Pode repetir o nome?"
+            import nucleo
+            completa = ", ".join(p for p in (local["cidade"], local["regiao"], local["pais"]) if p)
+            nucleo.salvar_config_pessoal(cidade=completa)
+            config["cidade"] = completa
+            return f"Anotado, {nome}. Você está em {nome_do_local(local)}. Vou usar essa cidade para o tempo."
+    if any(p in pedido for p in ["esqueça minha cidade", "esquece minha cidade", "descubra minha localização",
+                                 "descobre minha localização"]):
+        import nucleo
+        nucleo.salvar_config_pessoal(cidade="")
+        config["cidade"] = ""
+        _cache.clear()
+        return "Certo. Vou descobrir sua localização sozinho de novo."
+    return None
 
 
 def tempo_em(lat, lon):
@@ -100,7 +186,8 @@ def frase_local(local):
     if local["regiao"] and local["regiao"] != local["cidade"]:
         frase += f", região de {local['regiao']}"
     if local.get("aproximada"):
-        frase += ". É uma localização aproximada, pela sua internet"
+        frase += (". É uma localização aproximada, pela sua internet. Se estiver errada, diga: "
+                  "Jarvis, eu moro em, e o nome da sua cidade")
     return frase + "."
 
 
@@ -143,6 +230,9 @@ GATILHOS_TEMPO = ["temperatura", "clima", "previsão", "previsao", "como está o
 
 def comando_clima(pedido, config):
     """Devolve a frase para o Jarvis falar, ou None se o pedido nao for sobre local ou tempo."""
+    guardada = guardar_cidade(pedido, config)
+    if guardada:
+        return guardada
     quer_local = any(g in pedido for g in GATILHOS_LOCAL)
     quer_tempo = any(g in pedido for g in GATILHOS_TEMPO)
     if not (quer_local or quer_tempo):
@@ -152,7 +242,7 @@ def comando_clima(pedido, config):
         local = localizar(config)
     except Exception:
         return (f"Desculpe, {nome}, não consegui descobrir onde você está. Confira a internet "
-                "ou escreva sua cidade em \"cidade\" no config.json.")
+                "ou me diga: Jarvis, eu moro em, e o nome da sua cidade.")
     frases = []
     if quer_local:
         frases.append(frase_local(local))

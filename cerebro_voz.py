@@ -351,10 +351,13 @@ def cerebro():
                                      "dia da semana", "data de hoje", "que mês", "qual mês", "que ano", "qual ano"]):
             falar("Hoje é " + data_por_extenso() + f", {NOME}.")
             return True
-        if any(g in pedido for g in clima.GATILHOS_LOCAL + clima.GATILHOS_TEMPO):
+        if any(g in pedido for g in clima.GATILHOS_LOCAL + clima.GATILHOS_TEMPO + clima.GATILHOS_MORO
+                                   + ["minha cidade", "minha localização"]):
             avisar("pensando", f"Você: {pedido}")
-            falar(clima.comando_clima(pedido, CONFIG))
-            return True
+            resposta_clima = clima.comando_clima(pedido, CONFIG)
+            if resposta_clima:
+                falar(resposta_clima)
+                return True
         try:
             resposta = comando_musica(pedido)
         except Exception as erro:
