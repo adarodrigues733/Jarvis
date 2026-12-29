@@ -116,75 +116,164 @@ def gerar_fala(texto, arquivo, config):
     ULTIMA_VOZ_OK["pausada_ate"] = time.time() + 120   # tenta a voz natural de novo daqui a 2 minutos
     raise ultimo_erro or RuntimeError("a voz natural nao gerou audio")
 
+def _nome_simples(nome):
+    import unicodedata
+    nome = unicodedata.normalize("NFKD", nome.lower()).encode("ascii", "ignore").decode()
+    return re.sub(r"[\s\-]+", "_", nome)
+
 def achar_musica_inicio(config):
-    """A musica do usuario (musica_inicio.mp3, .wav ou .ogg na pasta) ou, se nao houver, o som original."""
+    """A musica do usuario ou, se nao houver, o som de abertura proprio. Aceita variacoes do nome
+    (Musica Inicio, música_inicio.mp3.mp3, .m4a, .wav...) porque o Windows costuma esconder a extensao."""
     nome = str(config.get("musica_inicio") or "").strip()
-    if nome.lower() in ("nao", "não", "desligado", "false"):
+    if _nome_simples(nome) in ("nao", "desligado", "false"):
         return None
     if nome:
         caminho = nome if os.path.isabs(nome) else os.path.join(PASTA, nome)
-        base = os.path.splitext(caminho)[0]
-        for possivel in [caminho] + [base + ext for ext in (".mp3", ".wav", ".ogg")]:
-            if os.path.isfile(possivel):
-                return possivel
+        if os.path.isfile(caminho):
+            return caminho
+        procurado = _nome_simples(os.path.splitext(os.path.basename(caminho))[0])
+        pasta = os.path.dirname(caminho) or PASTA
+        try:
+            achados = [n for n in os.listdir(pasta)
+                       if _nome_simples(n).startswith(procurado) and os.path.isfile(os.path.join(pasta, n))]
+        except OSError:
+            achados = []
+        achados.sort(key=lambda n: (not n.lower().endswith(".mp3"), len(n)))
+        if achados:
+            return os.path.join(pasta, achados[0])
     padrao = os.path.join(PASTA, "som_inicio.wav")
     return padrao if os.path.isfile(padrao) else None
 
-def tocar_abertura(config, falar_reserva=None):
+class _TocadorPygame:
+    def __init__(self, arquivo):
+        import pygame
+        if not pygame.mixer.get_init():
+            pygame.mixer.init()
+        self.m = pygame.mixer.music
+        self.m.load(arquivo)
+        self.m.set_volume(1.0)
+        self.m.play()
+
+    def tocando(self):
+        return self.m.get_busy()
+
+    def volume(self, v):
+        self.m.set_volume(v)
+
+    def parar(self, sumir=True):
+        if sumir:
+            self.m.fadeout(1500)
+            time.sleep(1.6)
+        self.m.stop()
+        self.m.unload()
+        self.m.set_volume(1.0)
+
+class _TocadorWindows:
+    """Reserva: o tocador do proprio Windows (MCI). Toca mp3, m4a, wma... que o pygame as vezes recusa."""
+    def __init__(self, arquivo):
+        import ctypes
+        self.winmm = ctypes.windll.winmm
+        self.ctypes = ctypes
+        self._cmd("close jarvis_abertura", ignorar=True)
+        self._cmd(f'open "{arquivo}" type mpegvideo alias jarvis_abertura')
+        self._cmd("play jarvis_abertura")
+
+    def _cmd(self, comando, ignorar=False):
+        resposta = self.ctypes.create_unicode_buffer(256)
+        erro = self.winmm.mciSendStringW(comando, resposta, 255, 0)
+        if erro and not ignorar:
+            texto = self.ctypes.create_unicode_buffer(256)
+            self.winmm.mciGetErrorStringW(erro, texto, 255)
+            raise RuntimeError(texto.value or f"erro {erro} do tocador do Windows")
+        return resposta.value
+
+    def tocando(self):
+        return self._cmd("status jarvis_abertura mode", ignorar=True) == "playing"
+
+    def volume(self, v):
+        self._cmd(f"setaudio jarvis_abertura volume to {int(v * 1000)}", ignorar=True)
+
+    def parar(self, sumir=True):
+        if sumir:
+            for passo in range(10, -1, -1):
+                self.volume(passo / 10)
+                time.sleep(0.15)
+        self._cmd("stop jarvis_abertura", ignorar=True)
+        self._cmd("close jarvis_abertura", ignorar=True)
+
+def tocar_abertura(config, falar_reserva=None, avisar=None):
     """Toca a musica de abertura ao ligar e, por cima dela (com a musica mais baixa), fala a
-    frase de abertura ("Jarvis iniciando."). A musica toca no maximo 'musica_inicio_segundos'."""
+    frase de abertura ("Jarvis iniciando."). A musica toca no maximo 'musica_inicio_segundos'.
+    'avisar' recebe uma frase dizendo o que tocou ou o que deu errado (aparece na tela e no log)."""
     import tempfile
+    avisar = avisar or (lambda texto: None)
     arquivo = achar_musica_inicio(config)
     frase = str(config.get("frase_inicio", "Jarvis iniciando.") or "").strip()
+    voz = None
     try:
         import pygame
         if not pygame.mixer.get_init():
             pygame.mixer.init()
+        if frase:
+            try:                                 # prepara a voz antes, para entrar na hora certa
+                mp3 = os.path.join(tempfile.gettempdir(), "jarvis_abertura.mp3")
+                gerar_fala(frase, mp3, config)
+                voz = pygame.mixer.Sound(mp3)
+            except Exception:
+                voz = None
     except Exception:
-        return
-    voz = None
-    if frase:
-        try:                                     # prepara a voz antes, para entrar na hora certa
-            mp3 = os.path.join(tempfile.gettempdir(), "jarvis_abertura.mp3")
-            gerar_fala(frase, mp3, config)
-            voz = pygame.mixer.Sound(mp3)
-        except Exception:
-            voz = None
-    if not arquivo:
+        pygame = None
+
+    tocador, erros = None, []
+    if arquivo:
+        for Tocador in (_TocadorPygame, _TocadorWindows):
+            try:
+                tocador = Tocador(arquivo)
+                time.sleep(0.3)
+                if not tocador.tocando():           # abriu mas nao tocou: tenta o proximo tocador
+                    tocador.parar(sumir=False)
+                    tocador = None
+                    raise RuntimeError("o arquivo abriu, mas não tocou")
+                break
+            except Exception as erro:
+                tocador = None
+                erros.append(f"{Tocador.__name__.strip('_')}: {erro}")
+        if tocador:
+            avisar(f"Tocando {os.path.basename(arquivo)}")
+        else:
+            avisar(f"Não consegui tocar {os.path.basename(arquivo)} ({'; '.join(erros)}). "
+                   "Converta a música para MP3 e salve como musica_inicio.mp3.")
+    else:
+        avisar("Música de abertura desligada.")
+
+    falou = False
+    if tocador:
+        try:
+            limite = max(1.0, float(config.get("musica_inicio_segundos", 20)))
+            inicio = time.time()
+            while tocador.tocando():
+                decorrido = time.time() - inicio
+                if not falou and decorrido > 1.5 and voz is not None:   # a frase entra depois da introducao
+                    falou = True
+                    tocador.volume(0.3)
+                    voz.play()
+                    time.sleep(voz.get_length() + 0.15)
+                    tocador.volume(1.0)
+                    continue
+                if decorrido > limite:
+                    tocador.parar(sumir=True)
+                    break
+                time.sleep(0.05)
+            else:
+                tocador.parar(sumir=False)
+        except Exception as erro:
+            avisar(f"A música de abertura parou com erro: {erro}")
+    if not falou and frase:
         if voz is not None:
             voz.play()
-            pygame.time.wait(int(voz.get_length() * 1000) + 100)
-        elif frase and falar_reserva:
+            time.sleep(voz.get_length() + 0.1)
+        elif falar_reserva:
             falar_reserva(frase)
-        return
-    try:
-        limite = max(1.0, float(config.get("musica_inicio_segundos", 20)))
-        pygame.mixer.music.load(arquivo)
-        pygame.mixer.music.set_volume(1.0)
-        pygame.mixer.music.play()
-        inicio, falou = time.time(), False
-        while pygame.mixer.music.get_busy():
-            decorrido = time.time() - inicio
-            if not falou and decorrido > 1.5:     # a frase entra depois da introducao
-                falou = True
-                if voz is not None:
-                    pygame.mixer.music.set_volume(0.3)
-                    voz.play()
-                    pygame.time.wait(int(voz.get_length() * 1000) + 150)
-                    pygame.mixer.music.set_volume(1.0)
-                    continue
-            if decorrido > limite:
-                pygame.mixer.music.fadeout(1500)
-                pygame.time.wait(1600)
-                break
-            pygame.time.wait(50)
-        pygame.mixer.music.unload()
-        pygame.mixer.music.set_volume(1.0)
-        if not falou or voz is None:              # sem voz natural: fala depois da musica
-            if frase and falar_reserva:
-                falar_reserva(frase)
-    except Exception:
-        pass                       # sem musica nao impede o Jarvis de ligar
 
 def escolher_voz_reserva(motor):
     """Voz do Windows (sem internet): prefere voz masculina em portugues, se existir."""

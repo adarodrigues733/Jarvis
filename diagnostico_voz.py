@@ -1,4 +1,4 @@
-# Descobre por que a voz do Jarvis esta robotica: testa a voz natural (edge-tts) e mostra o erro.
+# Descobre problemas de som do Jarvis: testa a voz natural (edge-tts) e a musica de abertura.
 import os
 import sys
 import tempfile
@@ -48,6 +48,16 @@ def main():
     except Exception as erro:
         mostrar(f"FALHOU: {type(erro).__name__}: {erro}")
         mostrar(traceback.format_exc())
+
+    mostrar()
+    mostrar("Musica de abertura:")
+    parecidos = [n for n in os.listdir(PASTA) if "musica" in nucleo._nome_simples(n) or n.lower().endswith((".mp3", ".m4a"))]
+    mostrar("  Arquivos de musica na pasta: " + (", ".join(parecidos) if parecidos else "nenhum"))
+    escolhida = nucleo.achar_musica_inicio(config)
+    mostrar(f"  O Jarvis vai tocar: {os.path.basename(escolhida) if escolhida else '(desligada)'}")
+    mostrar(f"  Tempo: {config.get('musica_inicio_segundos')} segundos. Testando 5 segundos...")
+    teste = dict(config, musica_inicio_segundos=5, frase_inicio="")
+    nucleo.tocar_abertura(teste, avisar=lambda texto: mostrar("  " + texto))
 
     mostrar()
     log = os.path.join(PASTA, "jarvis_log.txt")

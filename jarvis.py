@@ -94,7 +94,8 @@ def comando_local(pedido):
     return False
 
 print("Jarvis:", CONFIG.get("frase_inicio", ""))
-nucleo.tocar_abertura(CONFIG, falar_reserva=lambda frase: (voz_reserva.say(frase), voz_reserva.runAndWait()))
+nucleo.tocar_abertura(CONFIG, falar_reserva=lambda frase: (voz_reserva.say(frase), voz_reserva.runAndWait()),
+                      avisar=print)
 falar(f"Sistemas online. Olá, {NOME}.")
 problema = nucleo.verificar_ollama(MODELO)
 if problema:

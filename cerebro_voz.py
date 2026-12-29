@@ -441,7 +441,8 @@ def cerebro():
         return
 
     avisar("iniciando", CONFIG.get("frase_inicio") or "Iniciando sistemas...")
-    nucleo.tocar_abertura(CONFIG, falar_reserva=lambda frase: (voz_reserva.say(frase), voz_reserva.runAndWait()))
+    nucleo.tocar_abertura(CONFIG, falar_reserva=lambda frase: (voz_reserva.say(frase), voz_reserva.runAndWait()),
+                          avisar=lambda texto: avisar("iniciando", texto))
     falar(f"Sistemas online. Olá, {NOME}.")
     problema = nucleo.verificar_ollama(MODELO)
     if problema:
