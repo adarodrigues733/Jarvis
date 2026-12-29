@@ -28,6 +28,7 @@ PADRAO = {
     "musica_inicio_segundos": 20,
     "frase_inicio": "Jarvis iniciando.",
     "nome_usuario": "Beto",
+    "cidade": "",
 }
 
 def ajuste_voz(config):
@@ -411,6 +412,7 @@ def _limpar_historico(historico):
 class Cerebro:
     def __init__(self, personalidade, config):
         self.personalidade = personalidade + INSTRUCOES_MEMORIA
+        self.contexto_extra = ""             # ex.: em que cidade o usuario esta
         self.config = config
         self.historico = _limpar_historico(
             [m for m in _ler_json(ARQ_HISTORICO, [])
@@ -444,6 +446,8 @@ class Cerebro:
     def _mensagens(self, pedido):
         agora = ("Informação real do computador agora: " + data_por_extenso(True)
                  + ". Use isso se perguntarem data, dia ou hora; você não sabe nada que aconteceu depois do seu treinamento.")
+        if self.contexto_extra:
+            agora += " " + self.contexto_extra
         n = max(2, int(self.config.get("mensagens_lembradas", 20)))
         return ([{"role": "system", "content": self._sistema()}, {"role": "system", "content": agora}]
                 + self.historico[-n:] + [{"role": "user", "content": pedido + LEMBRETE_IDIOMA}])

@@ -7,6 +7,7 @@ import speech_recognition as sr
 import pyttsx3
 import pygame
 import nucleo
+import clima
 
 CONFIG = nucleo.carregar_config()   # mude o modelo, a voz etc. no arquivo config.json
 NOME = nucleo.NOME                  # como o Jarvis chama voce ("nome_usuario" no config.json)
@@ -76,6 +77,10 @@ def ouvir():
 
 def comando_local(pedido):
     """Comandos que o Jarvis faz sozinho, sem precisar da IA."""
+    resposta_clima = clima.comando_clima(pedido, CONFIG)
+    if resposta_clima:
+        falar(resposta_clima)
+        return True
     if "que horas" in pedido:
         falar("Agora são " + datetime.datetime.now().strftime("%H:%M"))
         return True

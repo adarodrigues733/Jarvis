@@ -12,6 +12,7 @@ import datetime
 import urllib.request
 import subprocess
 import nucleo
+import clima
 from nucleo import data_por_extenso
 
 def ctypes_lock():
@@ -350,6 +351,10 @@ def cerebro():
                                      "dia da semana", "data de hoje", "que mês", "qual mês", "que ano", "qual ano"]):
             falar("Hoje é " + data_por_extenso() + f", {NOME}.")
             return True
+        if any(g in pedido for g in clima.GATILHOS_LOCAL + clima.GATILHOS_TEMPO):
+            avisar("pensando", f"Você: {pedido}")
+            falar(clima.comando_clima(pedido, CONFIG))
+            return True
         try:
             resposta = comando_musica(pedido)
         except Exception as erro:
@@ -450,6 +455,10 @@ def cerebro():
         falar(problema)
     else:
         threading.Thread(target=nucleo.aquecer_ollama, args=(MODELO,), daemon=True).start()
+
+    def descobrir_local():                 # a IA passa a saber em que cidade voce esta
+        memoria.contexto_extra = clima.contexto_local(CONFIG)
+    threading.Thread(target=descobrir_local, daemon=True).start()
     ultimo = f"Pode falar, {NOME}."
     aguardando_comando = False   # depois de "Jarvis" sozinho, a proxima frase nao precisa do nome
     falhas_microfone = 0
