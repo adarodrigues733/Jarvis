@@ -22,18 +22,18 @@ PADRAO = {
     "precisa_chamar_jarvis": True,
     "mensagens_lembradas": 20,
     "visual": "rosto",
-    "voz_velocidade": "-10%",
-    "voz_tom": "-12Hz",
+    "voz_velocidade": "-8%",
+    "voz_tom": "-8Hz",
 }
 
 def ajuste_voz(config):
     """Velocidade e tom da voz (edge-tts). Valores negativos deixam a voz mais lenta e grave (mais velha)."""
-    velocidade = str(config.get("voz_velocidade", "-10%")).replace(" ", "")
-    tom = str(config.get("voz_tom", "-12Hz")).replace(" ", "")
+    velocidade = str(config.get("voz_velocidade", "-8%")).replace(" ", "")
+    tom = str(config.get("voz_tom", "-8Hz")).replace(" ", "")
     if not re.fullmatch(r"[+-]\d{1,3}%", velocidade):
-        velocidade = "-10%"
+        velocidade = "-8%"
     if not re.fullmatch(r"[+-]\d{1,3}Hz", tom):
-        tom = "-12Hz"
+        tom = "-8Hz"
     return velocidade, tom
 
 # ---------------------------------------------------------------- configuracao
@@ -72,6 +72,29 @@ def _gravar_json(caminho, dados):
     with open(temporario, "w", encoding="utf-8") as f:
         json.dump(dados, f, ensure_ascii=False, indent=2)
     os.replace(temporario, caminho)   # grava de uma vez, sem corromper se o PC desligar no meio
+
+# ---------------------------------------------------------------- voz natural (edge-tts)
+def gerar_fala(texto, arquivo, config):
+    """Grava em 'arquivo' o mp3 da fala com a voz natural. Se a versao do edge-tts for antiga e nao
+    aceitar o ajuste de tom, tenta de novo sem ele. Se tudo falhar, levanta o erro."""
+    import asyncio
+    import edge_tts
+    voz = config.get("voz", "pt-BR-AntonioNeural")
+    velocidade, tom = ajuste_voz(config)
+    try:
+        asyncio.run(edge_tts.Communicate(texto, voz, rate=velocidade, pitch=tom).save(arquivo))
+    except TypeError:                      # edge-tts antigo: sem 'pitch'
+        asyncio.run(edge_tts.Communicate(texto, voz, rate=velocidade).save(arquivo))
+
+def escolher_voz_reserva(motor):
+    """Voz do Windows (sem internet): prefere voz masculina em portugues, se existir."""
+    vozes = motor.getProperty("voices")
+    em_pt = [v for v in vozes if "portug" in v.name.lower() or "pt-br" in v.id.lower() or "pt_br" in v.id.lower()]
+    masculinas = [v for v in em_pt if any(n in v.name.lower() for n in ("daniel", "male", "masculin"))]
+    escolhida = (masculinas or em_pt or [None])[0]
+    if escolhida is not None:
+        motor.setProperty("voice", escolhida.id)
+    motor.setProperty("rate", 165)
 
 # ---------------------------------------------------------------- Ollama
 class CerebroIndisponivel(Exception):

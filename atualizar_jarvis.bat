@@ -33,7 +33,12 @@ echo Versao instalada:
 git log -1 --format="  %%cd  %%s" --date=format:"%%d/%%m %%H:%%M"
 echo.
 
-rem 3. Liga o Jarvis de novo
+rem 3. Atualiza a voz natural (versoes antigas do edge-tts param de funcionar)
+echo Atualizando a voz natural...
+py -3.13 -m pip install -U -q edge-tts pygame
+echo.
+
+rem 4. Liga o Jarvis de novo
 echo Ligando o Jarvis...
 call "%PASTA%ligar_jarvis_tela.bat"
 timeout /t 3 >nul

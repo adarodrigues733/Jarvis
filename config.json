@@ -1,9 +1,9 @@
 {
-  "_ajuda": "Abra com o Bloco de Notas, mude os valores e reinicie o Jarvis. Modelos: gemma3:4b (padrao), gemma3:1b (PC fraco), qwen2.5:7b (mais esperto, precisa de 16 GB de RAM). Depois de trocar o modelo, rode o instalar.bat para baixa-lo. Vozes: pt-BR-AntonioNeural (masculina) ou pt-BR-FranciscaNeural (feminina); rode o testar_vozes.bat para ouvir e escolher. voz_velocidade e voz_tom: numeros negativos deixam a voz mais lenta e grave, como de uma pessoa mais velha (ex.: -10% e -12Hz). Visual: \"rosto\", \"circulo\" ou \"imagem\" (tambem da para trocar no botao direito do Jarvis). Imagem: nome do arquivo da imagem que aparece no modo \"imagem\" (coloque-o na pasta do Jarvis). Boca: onde fica a boca na imagem, de 0 a 1 (x = da esquerda para a direita, y = de cima para baixo), para ela mexer quando o Jarvis fala. Olhos: posicao de cada olho na imagem (para piscar e mexer as sobrancelhas).",
+  "_ajuda": "Abra com o Bloco de Notas, mude os valores e reinicie o Jarvis. Modelos: gemma3:4b (padrao), gemma3:1b (PC fraco), qwen2.5:7b (mais esperto, precisa de 16 GB de RAM). Depois de trocar o modelo, rode o instalar.bat para baixa-lo. Vozes: pt-BR-AntonioNeural (masculina) ou pt-BR-FranciscaNeural (feminina); rode o testar_vozes.bat para ouvir e escolher. voz_velocidade e voz_tom: numeros negativos deixam a voz mais lenta e grave, como de uma pessoa mais velha (padrao -8% e -8Hz: um senhor de uns 66 anos; exagerar deixa com cara de robo). Visual: \"rosto\", \"circulo\" ou \"imagem\" (tambem da para trocar no botao direito do Jarvis). Imagem: nome do arquivo da imagem que aparece no modo \"imagem\" (coloque-o na pasta do Jarvis). Boca: onde fica a boca na imagem, de 0 a 1 (x = da esquerda para a direita, y = de cima para baixo), para ela mexer quando o Jarvis fala. Olhos: posicao de cada olho na imagem (para piscar e mexer as sobrancelhas).",
   "modelo": "gemma3:4b",
   "voz": "pt-BR-AntonioNeural",
-  "voz_velocidade": "-10%",
-  "voz_tom": "-12Hz",
+  "voz_velocidade": "-8%",
+  "voz_tom": "-8Hz",
   "precisa_chamar_jarvis": true,
   "mensagens_lembradas": 20,
   "visual": "imagem",

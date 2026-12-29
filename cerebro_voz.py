@@ -5,7 +5,6 @@ import os
 import array
 import math
 import queue
-import asyncio
 import tempfile
 import threading
 import webbrowser
@@ -138,18 +137,14 @@ def avisar(estado, texto=None):
 def cerebro():
     import speech_recognition as sr
     import pyttsx3
-    import edge_tts
     import pygame
 
     pygame.mixer.init()
     arquivo_audio = os.path.join(tempfile.gettempdir(), "jarvis_fala.mp3")
 
     voz_reserva = pyttsx3.init()
-    voz_reserva.setProperty("rate", 180)
-    for v in voz_reserva.getProperty("voices"):
-        if "portug" in v.name.lower() or "pt-br" in v.id.lower() or "pt_br" in v.id.lower():
-            voz_reserva.setProperty("voice", v.id)
-            break
+    nucleo.escolher_voz_reserva(voz_reserva)
+    aviso_voz = {"dado": False}
 
     ouvido = sr.Recognizer()
     ouvido.dynamic_energy_threshold = True
@@ -189,12 +184,16 @@ def cerebro():
     def falar_de_verdade(texto):
         try:
             pygame.mixer.music.unload()
-            asyncio.run(edge_tts.Communicate(texto, VOZ, rate=VELOCIDADE, pitch=TOM).save(arquivo_audio))
+            nucleo.gerar_fala(texto, arquivo_audio, CONFIG)
             pygame.mixer.music.load(arquivo_audio)
             pygame.mixer.music.play()
             while pygame.mixer.music.get_busy():
                 pygame.time.wait(50)
-        except Exception:
+        except Exception as erro:
+            if not aviso_voz["dado"]:     # avisa uma vez por que caiu na voz robotica do Windows
+                aviso_voz["dado"] = True
+                avisar("erro", f"A voz natural falhou ({type(erro).__name__}: {erro}). Usando a voz do "
+                               "Windows. Rode o atualizar_jarvis.bat e confira a internet.")
             voz_reserva.say(texto)
             voz_reserva.runAndWait()
 

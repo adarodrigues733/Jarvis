@@ -1,8 +1,9 @@
-# Ouve as vozes em portugues do Brasil com jeito de pessoa mais velha e salva a escolhida no config.json.
+# Ouve vozes masculinas (portugues do Brasil e multilingues) com jeito de pessoa mais velha e salva a escolhida no config.json.
 import os
 import json
 import asyncio
 import tempfile
+import sys
 
 import edge_tts
 import pygame
@@ -12,13 +13,18 @@ ARQ_CONFIG = os.path.join(PASTA, "config.json")
 FRASE = "Olá, filho. Sou eu, o Jarvis. Como você está hoje?"
 
 # (velocidade, tom): quanto mais negativo, mais lenta e grave fica a voz
-ESTILOS = [("Normal", "+0%", "+0Hz"), ("Mais velho", "-10%", "-12Hz"), ("Bem mais velho", "-18%", "-22Hz")]
+ESTILOS = [("Normal", "+0%", "+0Hz"), ("Senhor de 66 anos", "-8%", "-8Hz"), ("Mais velho ainda", "-14%", "-14Hz")]
+# Vozes masculinas "multilingues": muito naturais, falam portugues (com leve sotaque); vale ouvir.
+MULTILINGUES = ["en-US-AndrewMultilingualNeural", "en-US-BrianMultilingualNeural",
+                "it-IT-GiuseppeMultilingualNeural", "fr-FR-RemyMultilingualNeural"]
 
 
 def tocar(voz, velocidade, tom):
     arquivo = os.path.join(tempfile.gettempdir(), "jarvis_teste_voz.mp3")
     pygame.mixer.music.unload()
-    asyncio.run(edge_tts.Communicate(FRASE, voz, rate=velocidade, pitch=tom).save(arquivo))
+    sys.path.insert(0, PASTA)
+    import nucleo
+    nucleo.gerar_fala(FRASE, arquivo, {"voz": voz, "voz_velocidade": velocidade, "voz_tom": tom})
     pygame.mixer.music.load(arquivo)
     pygame.mixer.music.play()
     while pygame.mixer.music.get_busy():
@@ -42,8 +48,8 @@ def main():
         print("Nao consegui buscar as vozes (precisa de internet):", erro)
         input("Enter para sair.")
         return
-    vozes = [v for v in vozes if v["Locale"] == "pt-BR"]
-    vozes.sort(key=lambda v: v["Gender"] != "Male")         # masculinas primeiro
+    vozes = ([v for v in vozes if v["Locale"] == "pt-BR" and v["Gender"] == "Male"]
+             + [v for v in vozes if v["ShortName"] in MULTILINGUES])     # so vozes de homem
     opcoes = [(v["ShortName"], v["Gender"], *e) for v in vozes for e in ESTILOS]
 
     for i, (voz, genero, estilo, velocidade, tom) in enumerate(opcoes, 1):

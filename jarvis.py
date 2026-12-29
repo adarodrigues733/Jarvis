@@ -2,11 +2,9 @@
 import os
 import webbrowser
 import datetime
-import asyncio
 import tempfile
 import speech_recognition as sr
 import pyttsx3
-import edge_tts
 import pygame
 import nucleo
 
@@ -20,11 +18,7 @@ ARQUIVO_AUDIO = os.path.join(tempfile.gettempdir(), "jarvis_fala.mp3")
 
 # Voz reserva (sem internet): tenta achar uma voz em portugues instalada no Windows
 voz_reserva = pyttsx3.init()
-voz_reserva.setProperty("rate", 180)
-for v in voz_reserva.getProperty("voices"):
-    if "portug" in v.name.lower() or "pt-br" in v.id.lower() or "pt_br" in v.id.lower():
-        voz_reserva.setProperty("voice", v.id)
-        break
+nucleo.escolher_voz_reserva(voz_reserva)
 ouvido = sr.Recognizer()
 ouvido.dynamic_energy_threshold = True
 ouvido.pause_threshold = 0.8          # segundos de silencio para entender que voce terminou
@@ -51,7 +45,7 @@ def falar(texto):
     try:
         # Voz neural em portugues (gratis, precisa de internet)
         pygame.mixer.music.unload()
-        asyncio.run(edge_tts.Communicate(texto, VOZ, rate=VELOCIDADE, pitch=TOM).save(ARQUIVO_AUDIO))
+        nucleo.gerar_fala(texto, ARQUIVO_AUDIO, CONFIG)
         pygame.mixer.music.load(ARQUIVO_AUDIO)
         pygame.mixer.music.play()
         while pygame.mixer.music.get_busy():
