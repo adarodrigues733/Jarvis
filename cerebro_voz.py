@@ -20,6 +20,7 @@ def ctypes_lock():
 
 PASTA = os.path.dirname(os.path.abspath(__file__))
 CONFIG = nucleo.carregar_config()    # mude o modelo, a voz etc. no arquivo config.json
+NOME = nucleo.NOME                   # como o Jarvis chama voce ("nome_usuario" no config.json)
 MODELO = CONFIG["modelo"]
 VOZ = CONFIG["voz"]
 VELOCIDADE, TOM = nucleo.ajuste_voz(CONFIG)   # voz mais lenta e grave: config.json
@@ -172,8 +173,8 @@ def cerebro():
         ouvido.energy_threshold = float(calibracao["limite"])
 
     memoria = nucleo.Cerebro(
-        ("Você é o Jarvis, assistente pessoal carinhoso, sábio e espirituoso, que fala como um pai conversando com o filho. "
-         "Chame o usuário de 'filho' e trate-o por 'você', nunca por 'senhor'. "
+        ("Você é o Jarvis, assistente pessoal carinhoso, sábio e espirituoso. "
+         f"Chame o usuário de '{NOME}' e trate-o por 'você', nunca por 'senhor' nem por 'filho'. "
          "Fale SOMENTE em português do Brasil, nunca em inglês, mesmo que a pergunta tenha palavras em inglês. "
          "Responda em no máximo 3 frases curtas, sem emojis nem markdown, pois a resposta será falada. "
          "IMPORTANTE: você NÃO consegue tocar músicas, abrir programas, mandar mensagens nem "
@@ -339,21 +340,21 @@ def cerebro():
         if "spotify" in pedido:
             import urllib.parse
             abrir_link("spotify:search:" + urllib.parse.quote(busca))
-            return f"Abri {busca} no Spotify, filho. É só clicar no play."
+            return f"Abri {busca} no Spotify, {NOME}. É só clicar no play."
         tocar_no_youtube(busca)
-        return f"Tocando {busca} no YouTube, filho."
+        return f"Tocando {busca} no YouTube, {NOME}."
         return False
 
     def comando_local(pedido):
         if any(p in pedido for p in ["que dia", "qual dia", "que data", "qual a data", "qual é a data", "dia é hoje",
                                      "dia da semana", "data de hoje", "que mês", "qual mês", "que ano", "qual ano"]):
-            falar("Hoje é " + data_por_extenso() + ", filho.")
+            falar("Hoje é " + data_por_extenso() + f", {NOME}.")
             return True
         try:
             resposta = comando_musica(pedido)
         except Exception as erro:
             avisar("erro", f"Erro ao tocar: {erro}")
-            falar("Desculpe, filho, não consegui tocar isso.")
+            falar(f"Desculpe, {NOME}, não consegui tocar isso.")
             return True
         if resposta is not False:
             if resposta:
@@ -441,14 +442,14 @@ def cerebro():
 
     avisar("iniciando", CONFIG.get("frase_inicio") or "Iniciando sistemas...")
     nucleo.tocar_abertura(CONFIG, falar_reserva=lambda frase: (voz_reserva.say(frase), voz_reserva.runAndWait()))
-    falar("Sistemas online. Olá, filho.")
+    falar(f"Sistemas online. Olá, {NOME}.")
     problema = nucleo.verificar_ollama(MODELO)
     if problema:
         avisar("erro", problema)
         falar(problema)
     else:
         threading.Thread(target=nucleo.aquecer_ollama, args=(MODELO,), daemon=True).start()
-    ultimo = "Pode falar, filho."
+    ultimo = f"Pode falar, {NOME}."
     aguardando_comando = False   # depois de "Jarvis" sozinho, a proxima frase nao precisa do nome
     falhas_microfone = 0
     while not fechando.is_set():
@@ -458,7 +459,7 @@ def cerebro():
                 fechando.wait(0.3)
             continue
 
-        avisar("ouvindo", "Pode falar, filho." if aguardando_comando else ultimo)
+        avisar("ouvindo", f"Pode falar, {NOME}." if aguardando_comando else ultimo)
         descartar_audio_velho()
         try:
             audio = ouvido.listen(fonte, timeout=6, phrase_time_limit=15)
@@ -506,24 +507,24 @@ def cerebro():
                 continue
             pedido = pedido.replace(nome, "", 1).strip(" ,.!?")
             if not pedido:
-                falar("Sim, filho?")
+                falar(f"Sim, {NOME}?")
                 aguardando_comando = True
                 continue
         aguardando_comando = False
 
-        ultimo = "Pode falar, filho."
+        ultimo = f"Pode falar, {NOME}."
         pc = any(p in pedido for p in ["pc", "computador", "máquina", "notebook", "windows"])
         if pc and any(p in pedido for p in ["reinicia", "reiniciar", "reinicie"]):
             subprocess.run("shutdown /r /t 30", shell=True)
-            falar("Reiniciando o computador em 30 segundos, filho. Diga Jarvis, cancelar, se mudar de ideia.")
+            falar(f"Reiniciando o computador em 30 segundos, {NOME}. Diga Jarvis, cancelar, se mudar de ideia.")
             continue
         if pc and any(p in pedido for p in ["desliga", "desligar", "desligue"]):
             subprocess.run("shutdown /s /t 30", shell=True)
-            falar("Desligando o computador em 30 segundos, filho. Diga Jarvis, cancelar, se mudar de ideia.")
+            falar(f"Desligando o computador em 30 segundos, {NOME}. Diga Jarvis, cancelar, se mudar de ideia.")
             continue
         if "cancela" in pedido or "cancelar" in pedido:
             subprocess.run("shutdown /a", shell=True)
-            falar("Cancelado, filho. O computador continua ligado.")
+            falar(f"Cancelado, {NOME}. O computador continua ligado.")
             continue
         if pc and any(p in pedido for p in ["bloquear", "bloqueia", "bloqueie", "trancar", "tranca"]):
             falar("Bloqueando o computador.")
@@ -531,7 +532,7 @@ def cerebro():
             continue
         if pedido in ["desligar", "desliga", "se desliga", "se desligue", "desligar jarvis", "desliga jarvis"] \
                 or "pode ir dormir" in pedido or "fechar jarvis" in pedido or "se desligar" in pedido:
-            falar("Desligando. Até logo, filho.")
+            falar(f"Desligando. Até logo, {NOME}.")
             avisar("fechar")
             return
         resposta_memoria = nucleo.comando_memoria(memoria, pedido)
@@ -548,5 +549,5 @@ def cerebro():
             falar(str(erro))
         except Exception as erro:
             avisar("erro", f"Erro na IA: {erro}")
-            falar("Desculpe, filho, meu cérebro não respondeu. Verifique se o Ollama está aberto.")
+            falar(f"Desculpe, {NOME}, meu cérebro não respondeu. Verifique se o Ollama está aberto.")
 

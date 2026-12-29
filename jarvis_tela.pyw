@@ -7,7 +7,7 @@ import os
 import math
 import queue
 import tkinter as tk
-from cerebro_voz import CORES, eventos, pausado, fechando, avisar, iniciar
+from cerebro_voz import NOME, CORES, eventos, pausado, fechando, avisar, iniciar
 
 # ---------------------------------------------------------------- tela
 TAM = 170          # tamanho do circulo
@@ -81,7 +81,7 @@ def arrastar(e):
 def alternar_pausa(e=None):
     if pausado.is_set():
         pausado.clear()
-        avisar("ouvindo", "Voltei, filho.")
+        avisar("ouvindo", f"Voltei, {NOME}.")
     else:
         pausado.set()
         avisar("pausado", "Pausado (clique duplo para voltar)")

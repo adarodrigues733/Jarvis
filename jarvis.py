@@ -9,6 +9,7 @@ import pygame
 import nucleo
 
 CONFIG = nucleo.carregar_config()   # mude o modelo, a voz etc. no arquivo config.json
+NOME = nucleo.NOME                  # como o Jarvis chama voce ("nome_usuario" no config.json)
 MODELO = CONFIG["modelo"]
 VOZ = CONFIG["voz"]
 VELOCIDADE, TOM = nucleo.ajuste_voz(CONFIG)   # voz mais lenta e grave: config.json
@@ -34,8 +35,8 @@ except Exception:
 # Jeitos que o Google costuma escrever "Jarvis"
 NOMES = ["jarvis", "jarvas", "jarbas", "jarves", "javis", "jervis", "jarvi", "jarviz", "travis", "charles"]
 memoria = nucleo.Cerebro(
-    ("Você é o Jarvis, assistente pessoal carinhoso, sábio e espirituoso, que fala como um pai conversando com o filho. "
-     "Chame o usuário de 'filho' e trate-o por 'você', nunca por 'senhor'. "
+    ("Você é o Jarvis, assistente pessoal carinhoso, sábio e espirituoso. "
+     f"Chame o usuário de '{NOME}' e trate-o por 'você', nunca por 'senhor' nem por 'filho'. "
      "Fale SOMENTE em português do Brasil, nunca em inglês, mesmo que a pergunta tenha palavras em inglês. "
      "Responda em no máximo 3 frases curtas, sem emojis nem markdown, pois a resposta será falada."),
     CONFIG)
@@ -94,7 +95,7 @@ def comando_local(pedido):
 
 print("Jarvis:", CONFIG.get("frase_inicio", ""))
 nucleo.tocar_abertura(CONFIG, falar_reserva=lambda frase: (voz_reserva.say(frase), voz_reserva.runAndWait()))
-falar("Sistemas online. Olá, filho.")
+falar(f"Sistemas online. Olá, {NOME}.")
 problema = nucleo.verificar_ollama(MODELO)
 if problema:
     falar(problema)
@@ -115,7 +116,7 @@ while True:
         pedido = pedido.replace(nome, "").strip(" ,.")
 
     if "desligar" in pedido:
-        falar("Desligando. Até logo, filho.")
+        falar(f"Desligando. Até logo, {NOME}.")
         break
     resposta_memoria = nucleo.comando_memoria(memoria, pedido)
     if resposta_memoria:
@@ -131,4 +132,4 @@ while True:
             falar(str(erro))
         except Exception as erro:
             print("Erro na IA:", erro)
-            falar("Desculpe, filho, meu cérebro não respondeu. Verifique se o Ollama está aberto.")
+            falar(f"Desculpe, {NOME}, meu cérebro não respondeu. Verifique se o Ollama está aberto.")

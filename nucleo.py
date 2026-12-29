@@ -27,6 +27,7 @@ PADRAO = {
     "musica_inicio": "musica_inicio.mp3",
     "musica_inicio_segundos": 20,
     "frase_inicio": "Jarvis iniciando.",
+    "nome_usuario": "Beto",
 }
 
 def ajuste_voz(config):
@@ -55,6 +56,8 @@ def carregar_config():
 DIAS = ["segunda-feira", "terça-feira", "quarta-feira", "quinta-feira", "sexta-feira", "sábado", "domingo"]
 MESES = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto",
          "setembro", "outubro", "novembro", "dezembro"]
+
+NOME = str(carregar_config().get("nome_usuario") or "Beto").strip()   # como o Jarvis chama o usuario
 
 def data_por_extenso(com_hora=False):
     d = datetime.datetime.now()
@@ -198,10 +201,10 @@ class CerebroIndisponivel(Exception):
     """Erro com uma frase pronta para o Jarvis falar."""
 
 def _frase_ollama_fechado():
-    return "Filho, o Ollama não está aberto. Abra o programa Ollama para eu conseguir pensar."
+    return f"{NOME}, o Ollama não está aberto. Abra o programa Ollama para eu conseguir pensar."
 
 def _frase_modelo_ausente(modelo):
-    return f"Filho, o modelo {modelo} não está baixado. Rode o instalar ponto bat para baixá-lo."
+    return f"{NOME}, o modelo {modelo} não está baixado. Rode o instalar ponto bat para baixá-lo."
 
 def verificar_ollama(modelo, tentativas=6):
     """Devolve None se esta tudo certo, ou uma frase explicando o problema."""
@@ -232,20 +235,20 @@ def _pedido_ollama(modelo, mensagens, stream):
     except urllib.error.HTTPError as erro:
         if erro.code == 404:
             raise CerebroIndisponivel(_frase_modelo_ausente(modelo)) from erro
-        raise CerebroIndisponivel("Desculpe, filho, o Ollama teve um problema ao responder.") from erro
+        raise CerebroIndisponivel(f"Desculpe, {NOME}, o Ollama teve um problema ao responder.") from erro
     except urllib.error.URLError as erro:
         if isinstance(erro.reason, TimeoutError):
-            raise CerebroIndisponivel("Desculpe, filho, demorei demais para pensar. Tente de novo.") from erro
+            raise CerebroIndisponivel(f"Desculpe, {NOME}, demorei demais para pensar. Tente de novo.") from erro
         raise CerebroIndisponivel(_frase_ollama_fechado()) from erro
     except TimeoutError as erro:
-        raise CerebroIndisponivel("Desculpe, filho, demorei demais para pensar. Tente de novo.") from erro
+        raise CerebroIndisponivel(f"Desculpe, {NOME}, demorei demais para pensar. Tente de novo.") from erro
 
 def conversar_ollama(modelo, mensagens):
     try:
         with _pedido_ollama(modelo, mensagens, False) as resp:
             return json.loads(resp.read())["message"]["content"].strip()
     except TimeoutError as erro:
-        raise CerebroIndisponivel("Desculpe, filho, demorei demais para pensar. Tente de novo.") from erro
+        raise CerebroIndisponivel(f"Desculpe, {NOME}, demorei demais para pensar. Tente de novo.") from erro
 
 def conversar_ollama_aos_poucos(modelo, mensagens):
     """Devolve a resposta em pedacinhos, conforme a IA vai escrevendo."""
@@ -261,7 +264,7 @@ def conversar_ollama_aos_poucos(modelo, mensagens):
                 if parte.get("done"):
                     return
     except TimeoutError as erro:
-        raise CerebroIndisponivel("Desculpe, filho, demorei demais para pensar. Tente de novo.") from erro
+        raise CerebroIndisponivel(f"Desculpe, {NOME}, demorei demais para pensar. Tente de novo.") from erro
 
 def aquecer_ollama(modelo):
     """Carrega o modelo na memoria logo ao ligar, para a primeira pergunta nao demorar."""
@@ -285,7 +288,7 @@ def separar_frases(texto):
 
 # ---------------------------------------------------------------- cerebro com memoria
 INSTRUCOES_MEMORIA = (
-    " Você tem memória: lembra das conversas anteriores e dos fatos sobre o seu filho (o usuário) listados abaixo. "
+    " Você tem memória: lembra das conversas anteriores e dos fatos sobre o usuário listados abaixo. "
     "Se ele contar algo importante sobre si, você pode sugerir que ele diga 'Jarvis, lembre que...' "
     "para você guardar para sempre."
 )
@@ -324,12 +327,11 @@ class Cerebro:
             [m for m in _ler_json(ARQ_HISTORICO, [])
              if isinstance(m, dict) and m.get("role") in ("user", "assistant")
              and isinstance(m.get("content"), str)])
-        self.fatos = [f.replace("O nome do senhor é ", "O nome do meu filho é ")
+        self.fatos = [re.sub(r"^O nome do (senhor|meu filho) é ", "O nome do usuário é ", f)
                       for f in _ler_json(ARQ_FATOS, []) if isinstance(f, str)]
-        for m in self.historico:             # conversas antigas: troca "senhor" por "filho" para ele nao imitar
+        for m in self.historico:             # conversas antigas: troca "senhor"/f"{NOME}" pelo nome, para ele nao imitar
             if m["role"] == "assistant":
-                m["content"] = re.sub(r"\b[Ss]enhor\b", lambda x: "Filho" if x.group()[0] == "S" else "filho",
-                                      m["content"])
+                m["content"] = re.sub(r"\b([Ss]enhor|[Ff]ilho)\b", NOME, m["content"])
 
     # --- fatos permanentes
     def lembrar(self, fato):
@@ -347,7 +349,7 @@ class Cerebro:
     def _sistema(self):
         texto = self.personalidade
         if self.fatos:
-            texto += "\n\nFatos que o seu filho pediu para você lembrar:\n- " + "\n- ".join(self.fatos)
+            texto += "\n\nFatos que o usuário pediu para você lembrar:\n- " + "\n- ".join(self.fatos)
         return texto
 
     def _mensagens(self, pedido):
@@ -372,8 +374,8 @@ class Cerebro:
         """Pergunta a IA. Com falar_frase, cada frase e entregue assim que fica pronta (resposta mais rapida)."""
         nome = _extrair_nome(pedido)
         if nome:
-            self.fatos = [f for f in self.fatos if not f.startswith(("O nome do senhor é ", "O nome do meu filho é "))]
-            self.lembrar(f"O nome do meu filho é {nome}")
+            self.fatos = [f for f in self.fatos if not f.startswith(("O nome do senhor é ", "O nome do meu filho é ", "O nome do usuário é "))]
+            self.lembrar(f"O nome do usuário é {nome}")
         mensagens = self._mensagens(pedido)
         modelo = self.config["modelo"]
 
@@ -425,14 +427,14 @@ def comando_memoria(cerebro, pedido):
             fato = pedido.split(gatilho, 1)[1]
             if fato.strip(" ,."):
                 cerebro.lembrar(fato)
-                return "Anotado, filho. Não vou esquecer."
+                return f"Anotado, {NOME}. Não vou esquecer."
     if any(p in pedido for p in ["esqueça tudo", "esquece tudo", "apague sua memória", "apaga sua memória",
                                  "apagar sua memória", "apaga a memória", "apague a memória"]):
         cerebro.esquecer_tudo()
-        return "Memória apagada, filho. Começamos do zero."
+        return f"Memória apagada, {NOME}. Começamos do zero."
     if any(p in pedido for p in ["o que você sabe sobre mim", "o que você lembra sobre mim",
                                  "o que você lembra de mim", "o que você sabe de mim"]):
         if not cerebro.fatos:
-            return "Ainda não guardei nenhum fato sobre você, filho. Diga, Jarvis, lembre que, e o que quiser."
-        return "Você me pediu para lembrar disto, filho: " + "; ".join(cerebro.fatos) + "."
+            return f"Ainda não guardei nenhum fato sobre você, {NOME}. Diga, Jarvis, lembre que, e o que quiser."
+        return f"Você me pediu para lembrar disto, {NOME}: " + "; ".join(cerebro.fatos) + "."
     return None

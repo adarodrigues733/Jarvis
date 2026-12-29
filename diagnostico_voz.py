@@ -37,7 +37,7 @@ def main():
     mostrar("Testando a voz natural (precisa de internet)...")
     arquivo = os.path.join(tempfile.gettempdir(), "jarvis_diagnostico.mp3")
     try:
-        nucleo.gerar_fala("Olá, filho. Esta é a minha voz natural.", arquivo, config)
+        nucleo.gerar_fala(f"Olá, {nucleo.NOME}. Esta é a minha voz natural.", arquivo, config)
         mostrar(f"OK: a voz natural funcionou ({os.path.getsize(arquivo)} bytes). Tocando agora...")
         import pygame
         pygame.mixer.init()

@@ -17,7 +17,7 @@ from PySide6.QtGui import (QColor, QPainter, QPen, QBrush, QFont, QRadialGradien
                            QPainterPath, QFontMetrics, QGuiApplication, QAction, QPixmap)
 from PySide6.QtWidgets import QApplication, QWidget, QMenu
 
-from cerebro_voz import CONFIG, CORES, eventos, pausado, fechando, avisar, iniciar, nivel
+from cerebro_voz import CONFIG, NOME, CORES, eventos, pausado, fechando, avisar, iniciar, nivel
 
 LARG, ALT = 320, 380        # tamanho da janela
 CX, CY = LARG / 2, 140      # centro do circulo
@@ -25,7 +25,7 @@ RAIO = 112                  # raio do anel externo
 PASTA = os.path.dirname(os.path.abspath(__file__))
 VISUAIS = ["interface", "imagem", "rosto", "circulo"]
 NOMES_VISUAL = {"interface": "interface", "rosto": "rosto", "circulo": "círculo", "imagem": "imagem (foto)"}
-VERSAO = "29/12 - Jarvis iniciando"
+VERSAO = "29/12 - me chama de Beto"
 NOMES_ESTADO = {
     "iniciando": "INICIANDO", "ouvindo": "OUVINDO", "entendendo": "ENTENDENDO",
     "pensando": "PENSANDO", "falando": "FALANDO", "pausado": "PAUSADO", "erro": "ATENÇÃO",
@@ -804,7 +804,7 @@ class Hud(QWidget):
     def alternar_pausa(self):
         if pausado.is_set():
             pausado.clear()
-            avisar("ouvindo", "Voltei, filho.")
+            avisar("ouvindo", f"Voltei, {NOME}.")
         else:
             pausado.set()
             avisar("pausado", "Pausado (clique duplo para voltar)")

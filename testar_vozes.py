@@ -10,7 +10,9 @@ import pygame
 
 PASTA = os.path.dirname(os.path.abspath(__file__))
 ARQ_CONFIG = os.path.join(PASTA, "config.json")
-FRASE = "Olá, filho. Sou eu, o Jarvis. Como você está hoje?"
+sys.path.insert(0, PASTA)
+import nucleo  # noqa: E402
+FRASE = f"Olá, {nucleo.NOME}. Sou eu, o Jarvis. Como você está hoje?"
 
 # (velocidade, tom): quanto mais negativo, mais lenta e grave fica a voz
 ESTILOS = [("Normal", "+0%", "+0Hz"), ("Senhor de 66 anos", "-8%", "-8Hz"), ("Mais velho ainda", "-14%", "-14Hz")]
